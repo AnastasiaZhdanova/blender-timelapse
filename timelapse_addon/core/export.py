@@ -22,6 +22,7 @@ PRESETS = {
     ("hevc", "max"): ["-c:v", "libx265", "-crf", "18", "-preset", "slow", "-tag:v", "hvc1"],
 }
 BLENDER_CRF = {"good": "MEDIUM", "high": "HIGH", "max": "PERC_LOSSLESS"}
+FALLBACK_CHUNK = 600          # frames per temporary PNG chunk in the Blender-encoder fallback
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
 
@@ -38,7 +39,8 @@ def estimate_export_bytes(n_frames, size, uses_ffmpeg, fps=30, hold_s=2.0):
     n = n_frames + hold_frames(fps, hold_s)
     per_frame_video = max(20_000, w * h // 40)          # generous for 4K / busy frames
     need_target = 64 * 2**20 + n * per_frame_video
-    need_tmp = 0 if uses_ffmpeg else 256 * 2**20 + n * w * h          # ~1 byte/px per temp PNG
+    # fallback: one chunk of PNGs (~1 byte/px each) + high-quality parts (~w*h/8 per frame)
+    need_tmp = 0 if uses_ffmpeg else 256 * 2**20 + min(n, FALLBACK_CHUNK) * w * h + n * (w * h // 8)
     return need_target, need_tmp
 
 
@@ -226,34 +228,65 @@ class ExportJob:
         if rc != 0:
             raise RuntimeError("ffmpeg failed: " + " | ".join(l for l in err_tail if "=" not in l)[-400:])
 
+    def _blender_job(self, args):
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "blender_encode_job.py")
+        cmd = [self.blender_bin, "--background", "--factory-startup", "--python", script, "--"] + args
+        self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                      env=child_env(self.tmp_dir), cwd=self.tmp_dir, creationflags=NO_WINDOW)
+        _, err = self._proc.communicate()
+        if self._cancel.is_set():
+            raise _Cancelled()
+        out = args[2] if args[0] == "concat" else args[1]
+        if self._proc.returncode != 0 or not os.path.exists(out):
+            raise RuntimeError("Blender encoder failed: " + err.decode("utf-8", "replace")[-400:])
+
     def _run_blender(self):
+        """Fallback without ffmpeg (decision D30): chunks of FALLBACK_CHUNK frames are written as
+        PNGs, encoded into high-quality parts and deleted; parts are then joined in one final
+        encode. Temporary space stays ~ one chunk regardless of the timelapse length."""
         from .imaging import png_bytes
         if not self.blender_bin:
             raise RuntimeError("no ffmpeg found and no Blender binary for the fallback encoder")
         job_dir = os.path.join(self.tmp_dir, f"export-{int(time.time())}-{os.getpid()}")
         self.fs.makedirs(job_dir)
+        fps, codec = str(self.es.playback_fps), "H265" if self.ss.codec == "hevc" else "H264"
+        size = [str(self.w), str(self.h)]
+        final_crf = BLENDER_CRF[self.ss.quality]
+        parts, chunk_dir, n_chunk, n_total = [], None, 0, 0
         try:
-            n = 0
+            def flush(last):
+                nonlocal chunk_dir, n_chunk
+                if n_chunk == 0:
+                    return
+                single = last and not parts
+                out = self.partial if single else os.path.join(job_dir, f"part{len(parts):04d}.mp4")
+                self._blender_job([chunk_dir, out] + size + [fps, final_crf if single else "PERC_LOSSLESS", codec])
+                self.fs.rmtree(chunk_dir)                     # free the PNGs right away
+                if not single:
+                    parts.append(out)
+                chunk_dir, n_chunk = None, 0
+
             for img in self._frames_with_hold():
-                n += 1
-                with self.fs.open(os.path.join(job_dir, f"{n:06d}.png"), "wb") as f:
+                if chunk_dir is None:
+                    chunk_dir = os.path.join(job_dir, f"chunk{len(parts):04d}")
+                    self.fs.makedirs(chunk_dir)
+                n_chunk += 1
+                n_total += 1
+                with self.fs.open(os.path.join(chunk_dir, f"{n_chunk:06d}.png"), "wb") as f:
                     f.write(png_bytes(img))
                 self.done += 1
+                if n_chunk >= FALLBACK_CHUNK:
+                    flush(last=False)
             if self._cancel.is_set():
                 raise _Cancelled()
-            if n == 0:
+            if n_total == 0:
                 raise RuntimeError("nothing to export")
-            script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "blender_encode_job.py")
-            cmd = [self.blender_bin, "--background", "--factory-startup", "--python", script, "--",
-                   job_dir, self.partial, str(self.w), str(self.h), str(self.es.playback_fps),
-                   BLENDER_CRF[self.ss.quality], "H265" if self.ss.codec == "hevc" else "H264"]
-            self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                          env=child_env(self.tmp_dir), cwd=self.tmp_dir, creationflags=NO_WINDOW)
-            _, err = self._proc.communicate()
-            if self._cancel.is_set():
-                raise _Cancelled()
-            if self._proc.returncode != 0 or not os.path.exists(self.partial):
-                raise RuntimeError("Blender encoder failed: " + err.decode("utf-8", "replace")[-400:])
+            flush(last=True)
+            if parts:
+                lst = os.path.join(job_dir, "parts.txt")
+                with self.fs.open(lst, "w", encoding="utf-8") as f:
+                    f.write("\n".join(parts))
+                self._blender_job(["concat", lst, self.partial] + size + [fps, final_crf, codec])
         finally:
             self.fs.rmtree(job_dir)
             qb = os.path.join(self.tmp_dir, "quit.blend")     # written by the child into its TEMP

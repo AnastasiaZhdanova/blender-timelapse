@@ -131,4 +131,50 @@ def test_export_space_estimate():
     t, tmp = E.estimate_export_bytes(5000, (1920, 1080), uses_ffmpeg=True)
     assert tmp == 0 and 100 * 2**20 < t < 2 * 2**30
     t2, tmp2 = E.estimate_export_bytes(5000, (1920, 1080), uses_ffmpeg=False)
-    assert t2 == t and tmp2 > 5000 * 1920 * 1080
+    assert t2 == t
+    # chunked fallback (D30): about one chunk of PNGs + small parts, not one PNG per frame
+    assert 600 * 1920 * 1080 < tmp2 < 4 * 2**30
+
+
+BLENDER = os.environ.get("TIMELAPSE_TEST_BLENDER") or "D:/Blender/5/blender.exe"
+
+
+def _blender_export(tmp_path, n, chunk):
+    old_chunk, old_find = E.FALLBACK_CHUNK, E.find_ffmpeg
+    E.FALLBACK_CHUNK, E.find_ffmpeg = chunk, (lambda p="": None)     # force the Blender encoder
+    try:
+        fs = SafeFS([str(tmp_path)])
+        frames = []
+        for i in range(n):
+            a = np.zeros((64, 96, 3), dtype=np.uint8)
+            a[:, : (i * 2) % 96] = (30, 160, 220)
+            frames.append(a)
+        tmp = str(tmp_path / "tmp")
+        os.makedirs(tmp)
+        target = str(tmp_path / "out.mp4")
+        job = E.ExportJob(fs, iter(frames), n + 30, (96, 64), target,
+                          ExportSettings(playback_fps=30, hold_last_frame_s=1.0), SessionSettings(), tmp,
+                          blender_bin=BLENDER).start()
+        job.thread.join(300)
+        return job, target, tmp
+    finally:
+        E.FALLBACK_CHUNK, E.find_ffmpeg = old_chunk, old_find
+
+
+def test_blender_fallback_in_chunks_joins_parts(tmp_path):
+    if not (os.path.isfile(BLENDER) and HAVE_FF):
+        return
+    job, target, tmp = _blender_export(tmp_path, 70, chunk=25)      # 100 frames -> 4 parts + concat
+    assert job.state == "ok", job.error
+    assert job.encoder == "blender"
+    assert int(_probe(target)["nb_read_frames"]) == 100
+    assert os.listdir(tmp) == []                                     # chunks, parts, quit.blend removed
+    assert not os.path.exists(E.partial_path(target))
+
+
+def test_blender_fallback_single_chunk(tmp_path):
+    if not (os.path.isfile(BLENDER) and HAVE_FF):
+        return
+    job, target, tmp = _blender_export(tmp_path, 10, chunk=600)
+    assert job.state == "ok", job.error
+    assert int(_probe(target)["nb_read_frames"]) == 40
