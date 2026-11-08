@@ -56,6 +56,12 @@ class TIMELAPSE_AP_prefs(bpy.types.AddonPreferences):
     settle_ms: IntProperty(name="Settle delay (ms)", default=300, min=100, max=3000)
     ffmpeg_path: StringProperty(name="ffmpeg executable", subtype='FILE_PATH', default="",
                                 description="Optional. Empty = ffmpeg on PATH, else Blender's own encoder")
+    use_gpu_encoder: BoolProperty(name="Use GPU encoder when available", default=False,
+                                  description="NVENC/AMF/QSV through ffmpeg. Software x264 was as fast at 1080p "
+                                              "and better at equal size; GPU mainly helps HEVC at 4K")
+    view_sample_hz: IntProperty(name="View motion samples per second", default=15, min=0, max=30,
+                                description="Frames per second captured while orbiting/zooming/panning. "
+                                            "0 = only the settled view")
     record_undo: BoolProperty(name="Record undo actions", default=True)
     record_full_window: BoolProperty(name="Record entire Blender interface", default=False)
 
@@ -76,8 +82,11 @@ class TIMELAPSE_AP_prefs(bpy.types.AddonPreferences):
         row = col.row()
         row.prop(self, "playback_fps")
         row.prop(self, "hold_last_frame_s")
-        col.prop(self, "settle_ms")
+        row = col.row()
+        row.prop(self, "settle_ms")
+        row.prop(self, "view_sample_hz")
         col.prop(self, "ffmpeg_path")
+        col.prop(self, "use_gpu_encoder")
         col.separator()
         col.operator(TIMELAPSE_OT_delete_session.bl_idname, icon='TRASH')
         box = col.box()
@@ -194,7 +203,8 @@ def start_export(eng, target):
             reader.close()
     p = prefs()
     es = ExportSettings(playback_fps=p.playback_fps, hold_last_frame_s=p.hold_last_frame_s,
-                        ffmpeg_path=bpy.path.abspath(p.ffmpeg_path) if p.ffmpeg_path else "")
+                        ffmpeg_path=bpy.path.abspath(p.ffmpeg_path) if p.ffmpeg_path else "",
+                        use_gpu_encoder=p.use_gpu_encoder)
     eng.fs.makedirs(eng.tmp_dir())
     total = len(ids) + int(round(es.playback_fps * es.hold_last_frame_s))
     eng.export_job = ExportJob(eng.fs, frames(), total, size, target, es, sess_settings, eng.tmp_dir(),

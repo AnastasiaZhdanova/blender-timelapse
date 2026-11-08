@@ -40,14 +40,60 @@ def hold_frames(fps, hold_s):
     return max(0, int(round(fps * hold_s)))
 
 
-def ffmpeg_cmd(ffmpeg, w, h, fps, codec, quality, out_path):
+# Hardware encoders (decision D18): quality-matched constant-quality modes. Measured on RTX 4060 /
+# Radeon 890M: no clear win over x264 at 1080p; HEVC at 4K is ~2.4x faster than libx265.
+HW_CANDIDATES = {"h264": ["h264_nvenc", "h264_amf", "h264_qsv"],
+                 "hevc": ["hevc_nvenc", "hevc_amf", "hevc_qsv"]}
+_HW_Q = {"good": 0, "high": 1, "max": 2}
+
+
+def hw_args(encoder, codec, quality):
+    i = _HW_Q[quality]
+    tag = ["-tag:v", "hvc1"] if codec == "hevc" else []
+    if encoder.endswith("_nvenc"):
+        cq = (23, 20, 17)[i] if codec == "h264" else (26, 23, 20)[i]
+        return ["-c:v", encoder, "-preset", "p5", "-rc", "vbr", "-cq", str(cq), "-b:v", "0"] + tag
+    if encoder.endswith("_amf"):
+        qp = (22, 19, 16)[i] if codec == "h264" else (25, 22, 19)[i]
+        return ["-c:v", encoder, "-rc", "cqp", "-qp_i", str(qp), "-qp_p", str(qp), "-quality", "quality"] + tag
+    if encoder.endswith("_qsv"):
+        return ["-c:v", encoder, "-global_quality", str((23, 20, 17)[i])] + tag
+    raise ValueError(f"unknown hardware encoder {encoder!r}")
+
+
+_hw_cache = {}
+
+
+def detect_hw_encoder(ffmpeg, codec, tmp_dir, timeout=15):
+    """First hardware encoder that really encodes (1 s test encode to null), or None. Cached."""
+    key = (ffmpeg, codec)
+    if key in _hw_cache:
+        return _hw_cache[key]
+    found = None
+    for enc in HW_CANDIDATES[codec]:
+        cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+               "testsrc2=size=256x256:rate=30:duration=1", "-pix_fmt", "yuv420p"] + \
+              hw_args(enc, codec, "good") + ["-f", "null", "-"]
+        try:
+            p = subprocess.run(cmd, capture_output=True, timeout=timeout, env=child_env(tmp_dir),
+                               cwd=tmp_dir, creationflags=NO_WINDOW)
+            if p.returncode == 0:
+                found = enc
+                break
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    _hw_cache[key] = found
+    return found
+
+
+def ffmpeg_cmd(ffmpeg, w, h, fps, codec, quality, out_path, hw_encoder=None):
     if w % 2 or h % 2:
         raise ValueError("dimensions must be even for yuv420p")
+    venc = hw_args(hw_encoder, codec, quality) if hw_encoder else PRESETS[(codec, quality)]
     return ([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
              "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
-             "-an"] + PRESETS[(codec, quality)] +
-            ["-pix_fmt", "yuv420p", "-movflags", "+faststart", "-progress", "pipe:2", "-nostats",
-             out_path])
+             "-an"] + venc +
+            ["-pix_fmt", "yuv420p", "-movflags", "+faststart", out_path])
 
 
 def child_env(tmp_dir):
@@ -109,7 +155,7 @@ class ExportJob:
             self.fs.check(self.partial)
             ff = find_ffmpeg(self.es.ffmpeg_path)
             if ff:
-                self.encoder = "ffmpeg"
+                self.encoder = "ffmpeg"     # refined in _run_ffmpeg
                 self._run_ffmpeg(ff)
             else:
                 self.encoder = "blender"
@@ -132,8 +178,14 @@ class ExportJob:
                     pass
 
     def _run_ffmpeg(self, ff):
-        cmd = ffmpeg_cmd(ff, self.w, self.h, self.es.playback_fps, self.ss.codec, self.ss.quality, self.partial)
-        self.log("export.ffmpeg", cmd=" ".join(cmd[:3]) + " ...")
+        hw = None
+        if self.es.use_gpu_encoder:
+            hw = detect_hw_encoder(ff, self.ss.codec, self.tmp_dir)
+            self.log("export.hw_detect", codec=self.ss.codec, encoder=hw)
+        self.encoder = "ffmpeg:" + (hw or ("libx264" if self.ss.codec == "h264" else "libx265"))
+        cmd = ffmpeg_cmd(ff, self.w, self.h, self.es.playback_fps, self.ss.codec, self.ss.quality, self.partial,
+                         hw_encoder=hw)
+        self.log("export.ffmpeg", encoder=self.encoder)
         err_tail = []
         self._proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.PIPE, env=child_env(self.tmp_dir),

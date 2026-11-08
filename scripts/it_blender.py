@@ -162,6 +162,44 @@ elif CASE == "toggle":
     S += [call(lambda: res.__setitem__("recording_after_f3", eng().recording)),
           call(lambda: res.__setitem__("undo_after", undo_n())),
           call(lambda: res.__setitem__("dirty_after", bpy.data.is_dirty))]
+elif CASE == "motion":
+    FF = "D:/Tools/ffmpeg/bin/ffmpeg.exe"
+    mst = {"gaps": [], "last": None, "on": False}
+
+    def meter():
+        t = time.perf_counter()
+        if mst["on"] and mst["last"] is not None:
+            mst["gaps"].append((t - mst["last"]) * 1000)
+        mst["last"] = t
+        return 0.01
+
+    def meter_on():
+        mst["gaps"], mst["last"], mst["on"] = [], None, True
+
+    def meter_off(tag):
+        def f():
+            mst["on"] = False
+            g = sorted(mst["gaps"]) or [0]
+            res[f"gaps_{tag}"] = {"n": len(g), "p50": round(g[len(g) // 2], 1), "p95": round(g[int(len(g) * .95)], 1),
+                                  "max": round(g[-1], 1), "over_33": sum(1 for x in g if x > 33)}
+        return f
+
+    def orbit(dx):
+        return [move(0, 0), ev('MIDDLEMOUSE', 'PRESS')] + sum(
+            [[move(int(dx * i / 40), int(10 * i / 40)), wait(0.05)] for i in range(41)], []) + \
+            [ev('MIDDLEMOUSE', 'RELEASE'), wait(1.2)]
+
+    S += [call(lambda: setattr(p(), "ffmpeg_path", FF)),
+          call(lambda: bpy.app.timers.register(meter, first_interval=0.01)), call(rec_on), wait(1.0)]
+    S += [call(lambda: setattr(p(), "view_sample_hz", 0)), call(meter_on)] + orbit(160) + [call(meter_off("hz0"))]
+    S += [call(lambda: res.__setitem__("n_after_hz0", len(frames())))]
+    S += [call(lambda: setattr(p(), "view_sample_hz", 15)), call(meter_on)] + orbit(-160) + [call(meter_off("hz15"))]
+    S += [call(lambda: res.__setitem__("frames_motion", frames())),
+          call(lambda: res.__setitem__("dropped", eng().status.dropped))]
+    S += [call(lambda: bpy.app.timers.unregister(meter))]
+    S += export_and_wait("it_motion_sw.mp4")
+    S += [call(lambda: setattr(p(), "use_gpu_encoder", True))]
+    S += export_and_wait("it_motion_gpu.mp4")
 elif CASE == "full":
     S += [call(lambda: setattr(p(), "record_full_window", True)), call(rec_on), wait(1.0)]
     S += grab(40, 0) + [wait(0.8)] + grab(0, 40) + [wait(0.8)]
@@ -235,6 +273,33 @@ def evaluate():
         check("no undo step added by the panel operator", res["undo_before"] == res["undo_after"],
               [res["undo_before"], res["undo_after"]])
         check("file not dirty", not res["dirty0"] and not res["dirty_after"])
+    elif CASE == "motion":
+        import subprocess
+        fr = res["frames_motion"]
+        n0 = res["n_after_hz0"]
+        motion = [f for f in fr[n0:] if f[1] == "view"]
+        check("hz=0: orbit gives only the settled view", sum(1 for f in fr[:n0] if f[1] == "view") == 1,
+              [f[1] for f in fr[:n0]])
+        check("hz=15: orbit of ~2 s gives many view frames", len(motion) >= 10, len(motion))
+        check("no frames dropped", res["dropped"] == 0, res["dropped"])
+        g0, g15 = res["gaps_hz0"], res["gaps_hz15"]
+        check("orbit responsiveness with sampling (p95 tick gap within 15 ms of hz=0)",
+              g15["p95"] <= g0["p95"] + 15, {"hz0": g0, "hz15": g15})
+        probe = "D:/Tools/ffmpeg/bin/ffprobe.exe"
+        for name in ("it_motion_sw.mp4", "it_motion_gpu.mp4"):
+            ex = res[f"export_{name}"]
+            out = subprocess.run([probe, "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+                                  "stream=codec_name,pix_fmt,width,height,nb_read_frames", "-of", "json", ex["target"]],
+                                 capture_output=True, text=True).stdout if ex["exists"] else "{}"
+            st = (json.loads(out).get("streams") or [{}])[0]
+            live = sum(1 for f in fr if f[2] == "live")
+            check(f"{name}: h264 yuv420p, frames = live + hold",
+                  st.get("codec_name") == "h264" and st.get("pix_fmt") == "yuv420p" and
+                  int(st.get("nb_read_frames", 0)) == live + 60, {"probe": st, "live": live, "secs": ex["seconds"]})
+        log = [l for l in eng().log.ring if "export.end" in l]
+        res["encoders_used"] = [json.loads(l).get("encoder") for l in log]
+        check("software then GPU encoder used", res["encoders_used"][-2:] == ["ffmpeg:libx264", "ffmpeg:h264_nvenc"],
+              res["encoders_used"])
     elif CASE == "reload":
         check("handlers survive file load", res["handlers_before"] == res["handlers_after"] > 0,
               [res["handlers_before"], res["handlers_after"]])

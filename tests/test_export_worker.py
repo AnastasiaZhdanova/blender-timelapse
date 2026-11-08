@@ -63,7 +63,7 @@ def run_worker(tmp_path, record_undo, script):
 
 
 def P(i, stack, undo=0, redo=0, kind="action"):
-    return {"pixels": bgra(i), "crop": None, "stack": stack, "undo": undo, "redo": redo, "kind_hint": kind}
+    return {"pixels": bgra(12 * i), "crop": None, "stack": stack, "undo": undo, "redo": redo, "kind_hint": kind}
 
 
 def test_worker_undo_off_flow(tmp_path):

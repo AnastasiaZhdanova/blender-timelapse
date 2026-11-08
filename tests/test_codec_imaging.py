@@ -64,6 +64,28 @@ def test_letterbox_shape_and_resize_values():
     assert out[32, 32, 0] == 100 and out[0, 0, 0] == 0
 
 
+def _float_bilinear(img, dw, dh):
+    sh, sw = img.shape[:2]
+    ys = np.clip((np.arange(dh) + 0.5) * (sh / dh) - 0.5, 0, sh - 1)
+    xs = np.clip((np.arange(dw) + 0.5) * (sw / dw) - 0.5, 0, sw - 1)
+    y0, x0 = ys.astype(int), xs.astype(int)
+    y1, x1 = np.minimum(y0 + 1, sh - 1), np.minimum(x0 + 1, sw - 1)
+    fy, fx = (ys - y0)[:, None, None], (xs - x0)[None, :, None]
+    a = img.astype(np.float64)
+    top = a[y0][:, x0] * (1 - fx) + a[y0][:, x1] * fx
+    bot = a[y1][:, x0] * (1 - fx) + a[y1][:, x1] * fx
+    return top * (1 - fy) + bot * fy
+
+
+def test_fixed_point_resize_matches_float_reference():
+    src = img(301, 517, seed=3)
+    for dw, dh in ((256, 149), (517, 301), (900, 524), (100, 60)):
+        out = Resizer().resize(src, dw, dh)
+        ref = _float_bilinear(src, dw, dh)
+        assert out.shape == (dh, dw, 3) and out.dtype == np.uint8
+        assert np.abs(out.astype(int) - ref).max() <= 2
+
+
 def test_png_bytes_valid():
     data = png_bytes(img(4, 5))
     assert data[:8] == b"\x89PNG\r\n\x1a\n"

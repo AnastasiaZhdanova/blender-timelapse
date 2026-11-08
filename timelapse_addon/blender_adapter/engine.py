@@ -22,6 +22,10 @@ from . import capture_win, undo_reader
 from .resources import Guard
 
 LONG_MODAL_S = 10.0      # modal operators running longer than this are treated as background tools
+VIEW_STABLE_S = 0.3      # view unchanged this long -> leave motion sampling
+NAV_OPS = {"VIEW3D_OT_rotate", "VIEW3D_OT_zoom", "VIEW3D_OT_move", "VIEW3D_OT_dolly", "VIEW3D_OT_walk",
+           "VIEW3D_OT_fly", "VIEW3D_OT_view_roll", "VIEW3D_OT_zoom_border", "VIEW3D_OT_ndof_orbit",
+           "VIEW3D_OT_ndof_orbit_zoom", "VIEW3D_OT_ndof_pan", "VIEW3D_OT_ndof_all"}
 
 
 class Engine:
@@ -149,6 +153,7 @@ class Engine:
         self.pause(persist=not keep_recording_flag)
         self._close_worker()
         self._release_grabber()
+        self._last_hwnd = None
         self.session_key = None
 
     def resume_if_needed(self):
@@ -251,13 +256,36 @@ class Engine:
         r = t[1].spaces.active.region_3d
         sig = (tuple(round(x, 5) for row in r.view_matrix for x in row), round(r.view_distance, 5),
                r.is_perspective)
+        now = time.perf_counter()
+        p = self.prefs()
+        hz = p.view_sample_hz if p else 15
         if self.view_sig is not None and sig != self.view_sig:
+            self._view_changed_at = now
             if self.activity_kind is None:
                 self.activity_kind = "view"
-            self.settle.activity(time.perf_counter())
+            self.settle.activity(now)          # the settled end view is captured by settle
             self._arm()
+            # Phase 2 view motion: sample while only navigation runs (never during strokes/transforms)
+            if hz > 0 and now - self._last_motion >= 0.9 / hz and self._only_navigation():
+                self._last_motion = now
+                self._capture(kind="view", undo=0, redo=0, motion=True)
         self.view_sig = sig
-        return 0.25
+        sampling = hz > 0 and now - self._view_changed_at < VIEW_STABLE_S
+        return (1.0 / hz) if sampling else 0.25
+
+    _view_changed_at = -1e9
+    _last_motion = -1e9
+
+    def _only_navigation(self):
+        """True if no modal operator other than view navigation (or long-running ones) is active."""
+        now = time.perf_counter()
+        for win in bpy.context.window_manager.windows:
+            for op in win.modal_operators:
+                if op.bl_idname in NAV_OPS:
+                    continue
+                if now - self._modal_seen.get(op.as_pointer(), now) < LONG_MODAL_S:
+                    return False
+        return True
 
     # ------------------------------------------------------------------------------------------
     # capture
@@ -326,14 +354,16 @@ class Engine:
             return None
         return self._grabber.arr.copy()
 
-    def _capture(self, kind, undo, redo, counts_known=True):
+    def _capture(self, kind, undo, redo, counts_known=True, motion=False):
+        """motion=True: a view-motion sample. No undo-stack read (same undo state as the last
+        settle) and the previous target window is reused, so it costs only the grab + copy."""
         if self.worker is None:
             return
         p = self.prefs()
         record_undo = p.record_undo if p else True
         full = p.record_full_window if p else False
         stack = None
-        if self.undo_ok:
+        if self.undo_ok and not motion:
             try:
                 addrs, active, _ = undo_reader.read(self.tmp_dir(), self.fs)
                 stack = (addrs, active)
@@ -342,18 +372,24 @@ class Engine:
                 self.log("undo_reader.failed", error=repr(e))
         pixels = None
         try:
-            # remember where the cursor is (window, client->blender coords) for target selection
-            self._cursor = None
-            for h, cw, ch in capture_win.process_windows():
-                pos = capture_win.cursor_in_client(h)
-                if pos and 0 <= pos[0] < cw and 0 <= pos[1] < ch:
-                    for win in bpy.context.window_manager.windows:
-                        if (win.width, win.height) == (cw, ch):
-                            self._cursor = (win.as_pointer(), (pos[0], ch - pos[1]))
+            if not motion or self._last_hwnd is None:
+                # remember where the cursor is (window, client->blender coords) for target selection
+                self._cursor = None
+                for h, cw, ch in capture_win.process_windows():
+                    pos = capture_win.cursor_in_client(h)
+                    if pos and 0 <= pos[0] < cw and 0 <= pos[1] < ch:
+                        for win in bpy.context.window_manager.windows:
+                            if (win.width, win.height) == (cw, ch):
+                                self._cursor = (win.as_pointer(), (pos[0], ch - pos[1]))
             t = self._target()
             if t is not None:
                 win, area, reg = t
-                hwnd = self._hwnd_for(win)
+                if motion and self._last_hwnd is not None and self._last_hwnd[0] == win.as_pointer() \
+                        and capture_win.user32.IsWindow(self._last_hwnd[1]):
+                    hwnd = self._last_hwnd[1]
+                else:
+                    hwnd = self._hwnd_for(win)
+                    self._last_hwnd = (win.as_pointer(), hwnd) if hwnd else None
                 if hwnd and not capture_win.is_minimized(hwnd):
                     if full:
                         rect = (0, 0, win.width, win.height)
@@ -366,11 +402,13 @@ class Engine:
         except Exception as e:
             self.log("capture.error", error=repr(e))
             self._release_grabber()
-        self.worker.submit_settle({"pixels": pixels, "crop": None, "stack": stack,
+        self.worker.submit_settle({"pixels": pixels, "crop": None, "stack": stack, "reuse_stack": motion,
                                    "undo": undo if counts_known else None,
                                    "redo": redo if counts_known else None,
                                    "record_undo": record_undo, "kind_hint": kind})
         self._update_status()
+
+    _last_hwnd = None
 
     # ------------------------------------------------------------------------------------------
     def _feature_disabled(self, feature):
