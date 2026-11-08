@@ -191,3 +191,9 @@ zlib level 1 (speed over size during view motion).
 ffmpeg 9.0.2 essentials (gyan.dev, SHA-256 60f46726...47ba, 114.8 MB zip) installed at
 `D:\Tools\ffmpeg` for development and tests only; not on PATH and not bundled. Bundling and
 licensing are Phase 4 (packaging-release).
+
+## D23 - View-motion frames stay lossless; disk budget counts action frames (Decided by the owner, 2026-11-08)
+Whole-image changes (orbit/zoom/pan samples) are stored losslessly as keyframes (~510 KB at
+1080p); action frames stay ~30 KB. The 150 KB/frame budget applies to action frames; orbit-heavy
+sessions may use ~1-2 GB per hour on the storage drive. Alternatives rejected: default
+view_sample_hz 8, half-resolution motion frames.

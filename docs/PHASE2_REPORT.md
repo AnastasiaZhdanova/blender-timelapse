@@ -39,7 +39,7 @@
 | Disk in that soak | **557 MB for 2,065 frames (~270 KB/frame), over the 150 KB budget**; action frames 31 KB avg, view-motion frames 912 KB avg (before the keyframe change) |
 | 10-min soak after the keyframe change | 715 frames, 0 errors, 4 dropped (motion); memory +2.1 %; handles/GDI/threads flat. **Disk: actions 30 KB, view frames 510 KB (was 912), overall 172 KB/frame** with 29 % view frames (orbit-heavy test) |
 
-## Open decision for the owner: disk use of view motion
+## Decision: disk use of view motion (owner chose option 1, D23)
 Lossless storage of a frame where the whole image changed costs at least ~520-630 KB at 1080p
 (measured: keyframe zlib 626 KB, best PNG-style filter 518 KB at 3x CPU). Action frames stay at
 ~31 KB. So the 150 KB/frame budget holds for modeling/sculpting but not for orbit-heavy sessions.
