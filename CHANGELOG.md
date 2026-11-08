@@ -1,0 +1,18 @@
+# Changelog
+
+## 1.0.0 - 2026-11-08
+First release. Windows x64, Blender 5.1+.
+
+- One frame per action in Object, Edit and Sculpt Mode; never mid-stroke or mid-drag, nothing
+  while idle.
+- Orbit, zoom and pan recorded as motion (15 samples/s by default, adjustable).
+- "Record undo actions": on shows undo/redo in the video; off removes undone actions, redo brings
+  them back, a new action after undo removes them for good.
+- "Record entire Blender interface" or the 3D viewport only.
+- Export: full-length H.264 or HEVC mp4 at 1080p, 1440p or 4K, always through a Save dialog;
+  ffmpeg (optional GPU encoder) or Blender's own encoder when ffmpeg is missing.
+- The first Record asks where to store session data; a folder on the system drive is allowed
+  after a warning, with stricter free-space limits.
+- Crash-safe: closing or crashing Blender loses no frames; reopening the .blend resumes recording.
+- Never changes the scene, never adds undo steps, never saves the .blend; works offline.
+- Stops recording before the storage drive fills up; clear status messages for storage problems.
