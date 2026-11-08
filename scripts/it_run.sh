@@ -14,4 +14,4 @@ export BLENDER_USER_RESOURCES='D:\TimelapseSpike\profile'
 export TEMP='D:\TimelapseSpike\tmp' TMP='D:\TimelapseSpike\tmp'
 export IT_CASE=$CASE HARD_CASE=$CASE
 "${BLENDER_EXE:-/d/Blender/5/blender.exe}" --enable-event-simulate "$SCENE" --python "$HERE/scripts/${IT_SCRIPT:-it_blender.py}" 2>&1 \
-  | grep -E '^IT |^HARD RESULT|Traceback|Error|error|unfreed|Not freed' || true
+  | grep -E '^IT |^HARD RESULT|^TRACE|Traceback|Error|error|unfreed|Not freed' || true

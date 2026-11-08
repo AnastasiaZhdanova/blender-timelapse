@@ -48,3 +48,17 @@ Machine: Windows 11, RTX 4060 Laptop (driver 610.62), OpenGL 4.6 unless noted. S
 |---|---|---|---|
 | GDI `BitBlt` from `GetDC(hwnd)` into reusable DIB section (ctypes) | 5.1.2 | Works on OpenGL and Vulkan, shows sculpt strokes; full window 2880x1694 2.7-3.2 ms p50, viewport rect 2.2-3.5 ms; occasional ~35 ms max. Client size == `window.width/height` at 150 % DPI (1:1 coordinates). Occlusion / minimized / multi-monitor: not yet tested. | 2026-11-08 |
 | `PrintWindow(PW_CLIENTONLY|PW_RENDERFULLCONTENT)` | 5.1.2 | Works, 17-23 ms. | 2026-11-08 |
+
+## Phase 1 findings
+| API / event | Version | Observed | Date |
+|---|---|---|---|
+| Undo stack at its size limit (`edit.undo_steps` = 32) | 5.1.2 | Global steps only: the step at index 0 is freed (stack stays at 33). **Sculpt Mode: the initial "Original" Global Undo step stays at index 0 and the oldest sculpt step above it is freed** (stack stays at 34). Trimming is therefore not always at index 0. | 2026-11-08 |
+| `bpy.app.timers.register(..., persistent=False)` | 5.1.2 | Timer is removed when a file is loaded; pass `persistent=True` for timers that must survive (export progress). | 2026-11-08 |
+| `bpy.app.handlers.persistent` / `fn._bpy_persistent = True` | 5.1.2 | Handlers marked this way survive `wm.open_mainfile` (5 of 5 of ours kept). | 2026-11-08 |
+| Operator with `bl_options = set()` run through the UI (F3 search) | 5.1.2 | Adds no undo step; `bpy.data.is_dirty` stays False. | 2026-11-08 |
+| `bpy.data.is_dirty` | 5.1.2 | Stays False through record/pause/export when no user action happens. Usable as a "we changed nothing" check. | 2026-11-08 |
+| F3 menu search | 5.1.2 | Finds add-on operators only with Developer Extras enabled (test profile only). | 2026-11-08 |
+| ExportHelper file browser | 5.1.2 | Opens with `params.directory` / `params.filename` from the operator's `filepath` set in `invoke`. | 2026-11-08 |
+| Python file buffers on crash | 5.1.2 | `os._exit` (like a crash) drops unflushed Python buffers; data handed to the OS with `flush()` survives. | 2026-11-08 |
+| `blender --command extension build/validate` | 5.1.2 | Builds `blender_timelapse-0.1.0.zip` (34 KB) from `timelapse_addon/`; validate passes. | 2026-11-08 |
+| Background Blender as encoder (VSE image strip) | 5.1.2 | Video output needs `image_settings.media_type = 'VIDEO'` before `file_format = 'FFMPEG'` (new in 5.x). The image strip does not auto-fit other sizes. | 2026-11-08 |

@@ -1,14 +1,29 @@
 # Manual test scripts
 Step-by-step checks that need a live Blender. Add one per feature.
 
+## Install the add-on (Phase 1 build)
+1. Build: `blender --command extension build --source-dir timelapse_addon --output-dir dist`
+   (or use the zip in `dist/`).
+2. Blender 5.1 > Edit > Preferences > Get Extensions > drop-down (top right) > Install from Disk >
+   `dist/blender_timelapse-0.1.0.zip`.
+3. In the add-on's preferences, check "Session data:" shows a folder on D:.
+
+## M1 Record, undo, export (5 minutes)
+1. Open a saved .blend. 3D Viewport > N > tab "Timelapse" > Record. Status: `Recording · 1 frames`.
+2. Do 5 actions (move, extrude, sculpt strokes). The count goes up by one after each, never mid-drag.
+3. Turn off "Record undo actions", Ctrl+Z twice, Ctrl+Shift+Z once, then one new action.
+4. Orbit the view and let go; one more frame appears after the view stops.
+5. Export video. The Save dialog opens in `D:\Timelapse\Exports` with `<file>-timelapse.mp4`.
+   Save. Status shows `Exporting N %`, then `Saved: <name>.mp4`. Play it: the two undone actions
+   are not in the video except the one you redid.
+6. Edit > Undo History: there is no step from the Timelapse panel.
+
+## M2 Things only a person can judge
+1. Sculpt with a tablet pen (pressure on) on a heavy mesh for a few minutes with Record on, then
+   with Record off. Does anything feel different (stroke lag, hitch after release, orbit)?
+2. Drag a modifier value slider in the Properties editor: exactly one frame after release.
+3. Delete session data (Preferences): asks for confirmation; after OK the status shows `Session data deleted`.
+
 ## Phase 0 Checkpoint A (spike) - still to be done by hand
-Automated equivalent ran on 2026-11-08 (`spike/auto_session.py`, simulated input). What only a
-human can confirm:
-1. Run `spike\manual_session.cmd` (isolated D: profile; your normal Blender is untouched).
-2. Drag a modifier value slider in the Properties editor. Expected console line:
-   `[timelapse-spike] frame N (act)` once, after you release.
-3. `manual_session.cmd sculpt_5m`: sculpt with a tablet pen (pressure on) for a minute,
-   including one stroke where the pen rests ~1 s. Expected: one frame per stroke, none mid-stroke.
-4. Tell us whether sculpting and orbiting feel any different from normal Blender.
-5. Optional: put a browser window over half of Blender and do one stroke; check the newest
-   `D:\TimelapseSpike\frames\manual\*_gdi.png` shows Blender only.
+Automated equivalent ran on 2026-11-08 (`spike/auto_session.py`). Steps for a human run are
+covered by M1 and M2 above.

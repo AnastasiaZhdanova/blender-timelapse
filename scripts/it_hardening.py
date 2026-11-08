@@ -93,10 +93,24 @@ elif CASE == "soak":
     soak_s = float(os.environ.get("SOAK_MIN", "10")) * 60
     st = {"t0": None}
 
+    import tracemalloc
+
     def sampler():
         if st["t0"] is None:
             st["t0"] = time.perf_counter()
-        sample(f"t={round(time.perf_counter() - st['t0'])}")
+            if os.environ.get("TRACE") == "1":
+                tracemalloc.start(8)
+        el = time.perf_counter() - st["t0"]
+        if os.environ.get("TRACE") == "1":
+            if "snap" not in st and el >= 60:
+                st["snap"] = tracemalloc.take_snapshot()
+            if "snap" in st and el + 10 > soak_s:
+                top = tracemalloc.take_snapshot().compare_to(st["snap"], "filename")
+                res["trace_top"] = [f"{t.traceback[0].filename[-60:]} {t.size_diff / 1024:+.0f} KiB ({t.count_diff:+d})"
+                                    for t in top[:10]]
+                res["traced_mb"] = round(tracemalloc.get_traced_memory()[0] / 2**20, 2)
+                print("TRACE", json.dumps(res["trace_top"]), res["traced_mb"], flush=True)
+        sample(f"t={round(el)}")
         res["samples"][-1]["frames"] = eng().status.live_frames
         res["samples"][-1]["dropped"] = eng().status.dropped
         res["samples"][-1]["errors"] = eng().status.errors
