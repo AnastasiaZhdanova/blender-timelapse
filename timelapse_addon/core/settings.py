@@ -1,7 +1,7 @@
 """Settings dataclasses (pure Python)."""
 from dataclasses import dataclass, asdict, field
 
-TIERS = {"720p": 1280, "1080p": 1920, "1440p": 2560, "4k": 3840}
+TIERS = {"720p": 1280, "900p": 1600, "1080p": 1920, "1440p": 2560, "4k": 3840}
 QUALITIES = ("small", "good", "high", "max")
 CODECS = ("h264", "hevc")
 
@@ -9,7 +9,7 @@ CODECS = ("h264", "hevc")
 @dataclass
 class SessionSettings:
     """Fixed when the session is created."""
-    resolution: str = "1080p"
+    resolution: str = "900p"           # D34: balanced default
     quality: str = "good"
     codec: str = "h264"
     full_window: bool = False      # fixed per session: output aspect follows the capture source
@@ -44,6 +44,7 @@ class RuntimeSettings:
     skip_identical_frames: bool = True
     settle_ms: int = 300
     view_poll_hz: int = 4
+    view_sample_hz: int = 10            # D34 (was 15)
 
 
 @dataclass

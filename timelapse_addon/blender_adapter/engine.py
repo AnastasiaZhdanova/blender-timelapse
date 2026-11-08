@@ -279,7 +279,7 @@ class Engine:
                r.is_perspective)
         now = time.perf_counter()
         p = self.prefs()
-        hz = p.view_sample_hz if p else 15
+        hz = p.view_sample_hz if p else 10
         if self.view_sig is not None and sig != self.view_sig:
             self._view_changed_at = now
             if self.activity_kind is None:

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 - 2026-11-09
+- New default recording size "900p" (1600 px): about 45 % less disk space for recordings and
+  about half the video size compared with 1.1.0, still sharp. 720p and 1080p+ remain available.
+- Orbit/zoom/pan sampled 10 times per second by default (was 15): fewer heavy frames.
+
 ## 1.1.0 - 2026-11-09
 - Much smaller videos: better encoder settings (about 40 % smaller at the same quality; the
   default "Good" is 40-65 % smaller than 1.0.0 on orbit-heavy recordings).

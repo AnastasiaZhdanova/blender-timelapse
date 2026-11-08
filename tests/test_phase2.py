@@ -190,3 +190,10 @@ def test_smaller_video_presets():
     assert SessionSettings(resolution="720p", quality="small").validate()
     assert E.BLENDER_CRF["good"] == "LOW" and E.BLENDER_CRF["small"] == "VERYLOW"
     assert E.hw_args("h264_nvenc", "h264", "small")[3] == "p5"
+
+
+def test_balanced_defaults():
+    from timelapse_addon.core.settings import TIERS, SessionSettings, RuntimeSettings
+    assert SessionSettings().resolution == "900p" and TIERS["900p"] == 1600
+    assert SessionSettings().long_edge == 1600
+    assert RuntimeSettings().view_sample_hz == 10

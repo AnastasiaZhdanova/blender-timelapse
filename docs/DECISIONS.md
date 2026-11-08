@@ -279,3 +279,13 @@ spike/s9_video_size.py), MB per 10 s of video:
 - Quality and codec now apply at export (not fixed per session); resolution sets the recording
   size of new sessions and caps the export size (an existing session can be exported smaller).
 - Cost: x264 slow is still fast (~4 s for 320 frames at 1080p); Blender's encoder time unchanged.
+
+## D34 - Balanced defaults: 900p recording, 10 orbit samples per second (Decided with the owner's request, 2026-11-09)
+Measured on the owner's recording (73 % orbit frames; spike/s10_storage_res.py and an export test):
+- Storage by recording size: 1920 px 77.9 MB, 1600 px 61.6 MB (-21 %), 1280 px 42.2 MB (-46 %).
+  A PNG-style "sub" predictor made it 4-7 % worse (flat UI colors), so it was not adopted.
+- Video ("Good"): 1920 px / 15 per s 3.28 MB -> 1600 px / 10 per s 1.68 MB with Blender's encoder
+  (-49 %), 2.32 -> 1.15 MB with ffmpeg (-50 %). Storage about -45 %.
+New default resolution "900p" (1600 px long edge) and `view_sample_hz` 10 (was 15). 720p stays
+available for the smallest files; 1080p and above for maximum detail. Existing sessions keep their
+recording size; export can still downscale them. Preferences a user already changed keep their value.
