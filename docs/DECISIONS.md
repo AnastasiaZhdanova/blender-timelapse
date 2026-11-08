@@ -101,3 +101,45 @@ delete it after the job.
   `TEMP/TMP=D:\TimelapseSpike\tmp`; the owner's real Blender config is never touched.
 - Faithful automation: `--enable-event-simulate` + `Window.event_simulate()` drives real input
   through Blender's event system. Plain `bpy.ops` calls push no undo steps and are not faithful.
+
+# Phase 1 (2026-11-08)
+
+## D10 - Panel controls are operators; settings live in Add-on Preferences (Decided)
+The five panel controls are operators with no `UNDO` flag; "Record undo actions" and "Record
+entire Blender interface" are stored in Add-on Preferences (Blender config), never in the .blend.
+Verified: Record started through the real UI (F3 search) adds no undo step and leaves
+`bpy.data.is_dirty` False. Alternative (scene or window-manager properties) would live in the
+.blend and could push undo steps.
+
+## D11 - Long-running modal operators are ignored after 10 s (Decided)
+Some add-ons keep a modal operator running permanently, which would block every capture. A modal
+operator counts as "action in progress" only during its first 10 s. Cost: a single stroke or
+drag held longer than 10 s may get a mid-action frame.
+
+## D12 - Session identity, unsaved files and resume (Decided, implements the Phase 0 proposals)
+- Session key = hash of the .blend's absolute path. Moving/renaming the .blend starts a new session.
+- Unsaved file: recording is allowed under a temporary key; on first save the session folder is
+  renamed to the path key (if that key has no session yet).
+- Recording starts only with the Record button. If a file's session was recording when Blender
+  quit, crashed or loaded another file, it resumes automatically when that file is opened again
+  (also when the add-on is enabled while the file is open).
+- After a restart, frames from the previous run are pinned: their undo steps no longer exist.
+
+## D13 - Identical frames are skipped for every kind, including the resume baseline (Decided)
+Pause -> Record with nothing changed would otherwise add a duplicate frame.
+
+## D14 - Event log lines are flushed to the OS immediately; fsync stays batched (Decided)
+Found by the kill test: buffered log lines were lost when Blender was killed. Flushing each line
+(cheap, no fsync) makes a Blender crash lose nothing; fsync every 16 lines covers power loss.
+
+## D15 - Minimum Blender version 5.1 for now; Windows x64 only (Decided)
+Only 5.1.2 is verified. 4.5 LTS stays the target after testing it. Window capture is Windows-only
+in this version, so the manifest declares `platforms = ["windows-x64"]`.
+
+## D16 - Full-window mode is in Phase 1 (Decided with the owner's "go")
+Same capture path without the viewport crop. Output size is fixed by the first frame of the
+session; frames of the other mode are letterboxed into it.
+
+## D17 - Tests run without pytest for now (Decided)
+`scripts/run_tests.py` runs the pytest-style tests on Blender's bundled Python, so nothing has to
+be downloaded. With pytest installed, `pytest tests` runs the same tests.

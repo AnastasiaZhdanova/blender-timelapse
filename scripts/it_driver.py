@@ -69,7 +69,7 @@ class Runner:
         self.steps, self.done, self.tick, self.i = list(steps), done, tick, 0
 
     def start(self):
-        bpy.app.timers.register(self._next, first_interval=0.5)
+        bpy.app.timers.register(self._next, first_interval=0.5, persistent=True)
 
     def _next(self):
         if self.i >= len(self.steps):

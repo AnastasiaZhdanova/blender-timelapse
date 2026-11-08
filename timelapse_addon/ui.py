@@ -201,7 +201,7 @@ def start_export(eng, target):
                                blender_bin=bpy.app.binary_path, log=eng.log).start()
     eng.log("export.start", frames=len(ids), target=target)
     if not bpy.app.timers.is_registered(_poll_export):
-        bpy.app.timers.register(_poll_export, first_interval=0.5)
+        bpy.app.timers.register(_poll_export, first_interval=0.5, persistent=True)   # survives file loads
 
 
 def _poll_export():

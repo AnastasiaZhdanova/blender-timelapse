@@ -1,15 +1,23 @@
 """Tracks Blender's undo stack across successive reads and gives every undo step a stable id.
 
-Input per read: the step identities (addresses) bottom-to-top, the active index, and how many
-undo/redo handler calls happened since the previous read. Output: the id list, the active
-position and the ids that were cut off for good (redo branch discarded by a new action).
+Input per read: step identities (addresses) bottom-to-top, the active index, and how many
+undo/redo handler calls happened since the previous read (None = unknown). Output: the id list,
+the active position, and the ids cut off for good (redo branch discarded by a new action).
 
-Facts this relies on (verified in Blender 5.1.2, spike S1-S3):
-- every committed action pushes one or more steps on top of the active one and discards the
-  steps above it (the redo branch);
-- undo/redo move the active pointer without changing the stack;
-- old steps fall off the bottom when the stack reaches its size limit;
+Facts this relies on (Blender 5.1.2, spike S1-S3 and Phase 1 soak):
+- a committed action pushes one or more steps on top of the active one and frees the steps above
+  it (the redo branch);
+- undo/redo only move the active pointer;
+- when the stack reaches its size limit, the *oldest* steps are freed, which need not be index 0
+  (Blender keeps the initial step and removes the ones just above it);
 - a freed step's address can be reused by a new step, so addresses alone are not identities.
+
+Algorithm: align the new list to the old one by address, keeping old indices strictly increasing
+(a reused address can never map backwards). New steps only exist above the last surviving old
+step. Old steps missing *below* a survivor fell off as history; old steps missing *above* all
+survivors were cut off (removed). When the undo/redo counts are known, a push after undo/redo is
+detected and old steps above the expected active position cannot survive, even if an address was
+reused.
 """
 from dataclasses import dataclass, field
 
@@ -19,7 +27,7 @@ class TrackUpdate:
     ids: list
     active: int
     removed: set = field(default_factory=set)     # ids cut off above the active step (discarded)
-    reset: bool = False                           # stack was replaced (file load, memory limit)
+    reset: bool = False                           # nothing survived (file load, memory limit)
 
 
 class UndoTracker:
@@ -44,6 +52,30 @@ class UndoTracker:
     def active_id(self):
         return self.ids[self.active] if 0 <= self.active < len(self.ids) else None
 
+    @staticmethod
+    def _align(prev, addrs, limit=None):
+        """Monotonic alignment: for each new position the old index or None. Once a position is
+        new, every position above it is new too. `limit` = highest old index allowed to survive."""
+        where = {}
+        for j, a in enumerate(prev):
+            where.setdefault(a, []).append(j)
+        out, last, new_seen = [], -1, False
+        for a in addrs:
+            j = None
+            if not new_seen:
+                for cand in where.get(a, ()):
+                    if cand > last:
+                        j = cand
+                        break
+                if j is not None and limit is not None and j > limit:
+                    j = None
+            if j is None:
+                new_seen = True
+            else:
+                last = j
+            out.append(j)
+        return out
+
     def update(self, addrs, active, n_undo=None, n_redo=None):
         addrs = list(addrs)
         if self.addrs is None:
@@ -51,47 +83,21 @@ class UndoTracker:
             return TrackUpdate(list(self.ids), active)
         prev, prev_ids, pa = self.addrs, self.ids, self.active
 
-        # 1) bottom trim: how many old steps fell off the bottom?
-        t = None
-        if addrs and addrs[0] in prev:
-            t = prev.index(addrs[0])       # the bottom step is long-lived; first match is it
-        if t is None:
+        m = self._align(prev, addrs)
+        if n_undo is not None and n_redo is not None and prev:
+            exp = min(max(pa - n_undo + n_redo, 0), len(prev) - 1)
+            pure_move = 0 <= active < len(m) and m[active] == exp
+            if not pure_move:
+                m = self._align(prev, addrs, limit=exp)       # a push happened after position exp
+
+        survivors = [j for j in m if j is not None]
+        if not survivors:
             removed = set(prev_ids[pa + 1:])
             self.addrs, self.ids, self.active = addrs, self._fresh(len(addrs)), active
             return TrackUpdate(list(self.ids), active, removed, reset=True)
-
-        if n_undo is None or n_redo is None:
-            ids, removed = self._match_by_address(prev, prev_ids, pa, addrs, t)
-        else:
-            # 2) where should the active pointer be after the undo/redo calls (prev coordinates)?
-            exp = min(max(pa - n_undo + n_redo, 0), len(prev) - 1)
-            pushes = (active + t) - exp
-            ids, removed = None, set()
-            if pushes > 0:
-                # new action(s) after position exp: keep prev[t..exp], everything above is new
-                keep = exp - t + 1
-                if keep < 0 or prev[t:exp + 1] != addrs[:keep]:
-                    ids = None
-                else:
-                    ids = prev_ids[t:exp + 1] + self._fresh(len(addrs) - keep)
-                    removed = set(prev_ids[exp + 1:])
-            else:
-                # pure undo/redo: the stack itself must be unchanged apart from the bottom trim
-                if prev[t:] == addrs:
-                    ids = prev_ids[t:]
-            if ids is None:
-                ids, removed = self._match_by_address(prev, prev_ids, pa, addrs, t)
+        top = max(survivors)
+        fresh = iter(self._fresh(sum(1 for j in m if j is None)))
+        ids = [prev_ids[j] if j is not None else next(fresh) for j in m]
+        removed = set(prev_ids[top + 1:])                       # above every survivor: cut off
         self.addrs, self.ids, self.active = addrs, ids, active
         return TrackUpdate(list(ids), active, removed)
-
-    def _match_by_address(self, prev, prev_ids, pa, addrs, t):
-        """Fallback when the counts do not explain the change: keep the longest common prefix
-        (after the bottom trim), treat the rest as new; old steps above it are removed."""
-        common = 0
-        for a, b in zip(prev[t:], addrs):
-            if a != b:
-                break
-            common += 1
-        ids = prev_ids[t:t + common] + self._fresh(len(addrs) - common)
-        removed = set(prev_ids[t + common:])
-        return ids, removed

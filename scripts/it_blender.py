@@ -70,6 +70,11 @@ def setup():
     r.view_distance = 3.2 if CASE == "sculpt" else 12.0
 
 
+def view3d_frame():
+    win, area, reg = view3d()
+    area.spaces.active.region_3d.view_distance = 12.0
+
+
 def rec_on():
     eng().start()
 
@@ -157,6 +162,41 @@ elif CASE == "toggle":
     S += [call(lambda: res.__setitem__("recording_after_f3", eng().recording)),
           call(lambda: res.__setitem__("undo_after", undo_n())),
           call(lambda: res.__setitem__("dirty_after", bpy.data.is_dirty))]
+elif CASE == "full":
+    S += [call(lambda: setattr(p(), "record_full_window", True)), call(rec_on), wait(1.0)]
+    S += grab(40, 0) + [wait(0.8)] + grab(0, 40) + [wait(0.8)]
+    S += [call(lambda: res.__setitem__("frames_full", frames())),
+          call(lambda: res.__setitem__("size_full", eng().worker.call(lambda s: s.size))),
+          call(lambda: res.__setitem__("win_size", (bpy.context.window_manager.windows[0].width,
+                                                    bpy.context.window_manager.windows[0].height)))]
+    S += export_and_wait("it_full.mp4")
+elif CASE == "dialog":
+    def find_browser():
+        for win in bpy.context.window_manager.windows:
+            for area in win.screen.areas:
+                if area.type == 'FILE_BROWSER':
+                    prm = area.spaces.active.params
+                    res["dialog"] = {"directory": prm.directory.decode() if isinstance(prm.directory, bytes) else prm.directory,
+                                     "filename": prm.filename}
+                    return
+        res["dialog"] = None
+    S += [call(lambda: res.__setitem__("exports_dir_expected", os.path.join(ROOT, "Exports")))]
+    S += key('F3') + [wait(0.6)] + text("export video") + [wait(0.6)] + key('RET') + [wait(1.5)]
+    S += [call(find_browser), wait(0.3)] + key('ESC') + [wait(0.8)]
+elif CASE == "reload":
+    def our_handlers():
+        return sum(1 for n in ("depsgraph_update_post", "undo_post", "redo_post", "load_pre", "load_post")
+                   for fn in getattr(bpy.app.handlers, n) if getattr(fn, "__name__", "").startswith(("timelapse_", "on_")))
+    S += [call(rec_on), wait(1.0)] + grab(40, 0) + [wait(0.8)]
+    S += [call(lambda: res.__setitem__("handlers_before", our_handlers())),
+          call(lambda: res.__setitem__("key_before", eng().session_key)),
+          call(lambda: bpy.ops.wm.open_mainfile(filepath="D:/TimelapseSpike/scenes/reload_other.blend")), wait(2.0),
+          call(lambda: res.__setitem__("handlers_after", our_handlers())),
+          call(lambda: res.__setitem__("recording_after_load", eng().recording)),
+          call(lambda: res.__setitem__("worker_after_load", eng().worker is not None)),
+          call(view3d_frame), wait(0.5), move(0, 0), call(rec_on), wait(1.0)] + grab(0, 40) + [wait(0.8)]
+    S += [call(lambda: res.__setitem__("key_after", eng().session_key)),
+          call(lambda: res.__setitem__("frames_other", frames()))]
 elif CASE == "resume1":
     S += [call(rec_on), wait(1.0)] + grab(40, 0) + [wait(0.8)] + grab(0, 40) + [wait(0.8)]
     S += [call(lambda: res.__setitem__("frames_before_quit", frames()))]
@@ -195,6 +235,28 @@ def evaluate():
         check("no undo step added by the panel operator", res["undo_before"] == res["undo_after"],
               [res["undo_before"], res["undo_after"]])
         check("file not dirty", not res["dirty0"] and not res["dirty_after"])
+    elif CASE == "reload":
+        check("handlers survive file load", res["handlers_before"] == res["handlers_after"] > 0,
+              [res["handlers_before"], res["handlers_after"]])
+        check("session closed on load (new file has none yet)",
+              not res["recording_after_load"] and not res["worker_after_load"])
+        check("recording works in the new file with its own session",
+              res["key_after"] != res["key_before"] and [k for _, k, _ in res["frames_other"]] == ["baseline", "action"],
+              res["frames_other"])
+    elif CASE == "full":
+        fr = res["frames_full"]
+        (w, h), (ww, wh) = res["size_full"], res["win_size"]
+        check("full window: frames recorded", [k for _, k, _ in fr] == ["baseline", "action", "action"], fr)
+        check("full window: aspect matches the window", abs(w / h - ww / wh) < 0.01, {"size": (w, h), "window": (ww, wh)})
+        ex = res["export_it_full.mp4"]
+        check("full window export", ex["exists"], ex)
+    elif CASE == "dialog":
+        d = res["dialog"]
+        exp = os.path.normcase(os.path.normpath(res["exports_dir_expected"]))
+        got = os.path.normcase(os.path.normpath(d["directory"])) if d else None
+        check("Save dialog opened", d is not None, d)
+        check("default folder is <storage>/Exports on D:", got == exp and got.startswith("d:"), {"got": got, "expected": exp})
+        check("suggested name", d is not None and d["filename"].endswith("-timelapse.mp4"), d)
     elif CASE == "resume1":
         check("frames before quit", len(res["frames_before_quit"]) == 3, res["frames_before_quit"])
     elif CASE == "resume2":
