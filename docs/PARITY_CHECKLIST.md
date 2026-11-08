@@ -15,5 +15,7 @@ a person (see `docs/MANUAL_TESTS.md`).
 - [x] Export at 1080p and 4K plays (ffmpeg x264, NVENC and Blender's own FFmpeg, checked with ffprobe, Auto); Save dialog opens every time with the default folder on D: (Auto).
 - [x] Disable then re-enable the add-on: no duplicate handlers, no threads left, engine garbage-collected (Auto, 20 cycles while recording)
 - [x] The .blend is unchanged by recording: no dirty flag, no extra undo steps (Auto)
-- [x] 30-minute synthetic soak: handles, GDI, threads flat; frames exact; memory +4.1 % (Phase 2 run, limit 5 %). Phase 1 run was +5.85 % (oscillation); 2 h soak planned in Phase 3.
+- [x] 30-minute synthetic soak: handles, GDI, threads flat; frames exact; memory +4.1 % (Phase 2 run, limit 5 %). 2 h soak dropped by the owner.
 - [x] Disk <= 150 KB per action frame at 1080p (~30 KB). View-motion frames stay lossless at ~510 KB by owner decision D23 (orbit-heavy test: 172 KB overall).
+- [x] Phase 3 chaos: low disk stops recording, storage folder vanishing pauses with a message, 3D view closed mid-recording, undo/redo spam, 10,000-event burst, export while recording, non-ASCII paths, background mode (Auto, docs/AUDIT_REPORT.md)
+- [x] No add-on writes on C: (Python audit hook + C: folder diff over recording and both export paths; Process Monitor trace left as a manual check)

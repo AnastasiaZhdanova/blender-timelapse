@@ -197,3 +197,32 @@ Whole-image changes (orbit/zoom/pan samples) are stored losslessly as keyframes 
 1080p); action frames stay ~30 KB. The 150 KB/frame budget applies to action frames; orbit-heavy
 sessions may use ~1-2 GB per hour on the storage drive. Alternatives rejected: default
 view_sample_hz 8, half-resolution motion frames.
+
+# Phase 3 (2026-11-08)
+
+## D24 - Stop recording before the storage drive fills; pause on storage errors (Decided)
+Free space is checked at most every 10 s at capture time: < 2 GB shows "Storage almost full",
+< 512 MB pauses with "Storage full: recording paused". Three consecutive storage failures (disk
+full, drive removed) or a dead worker thread pause with "Recording paused: storage problem (...)".
+The message stays until the next Record, which starts a fresh worker. Nothing is spilled to C:.
+
+## D25 - Timeline status updates are incremental (Decided)
+Frames are indexed by undo step; a stack read only touches steps still in Blender's stack (<= 34)
+and cut-off steps; a running live count replaces list scans. Per-settle cost no longer grows with
+session length (0.6 ms at 20k frames). Behavior is identical to the original algorithm (oracle test).
+Side effect, intended: steps cut off while record_undo is ON no longer hide frames when undo
+recording is switched OFF later (consistent with "never rewrite history").
+
+## D26 - Status notices (Decided)
+Export results ("Saved: name.mp4", "Export cancelled", errors) stay in the status line for 6 s
+(errors 30 s) even while recording.
+
+## D27 - Diagnostics logging preference (Decided)
+Off by default. While recording, one log line every 10 s (frames, drops, errors, queue, capture
+time p50/p95, handler/thread/handle/GDI counts, private memory). Debug-only periodic work; reads
+no pixels.
+
+## D28 - No-C: verification method (Decided)
+Python audit hook (all Python-level writes, renames, deletes and subprocess launches with their
+TEMP/cwd) plus a before/after listing of the C: temp and Blender config folders. Process Monitor
+needs admin and stays a manual check for the owner.
