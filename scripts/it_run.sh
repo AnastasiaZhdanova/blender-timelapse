@@ -12,6 +12,6 @@ cp -r "$HERE/timelapse_addon/." "$EXT/"
 find "$EXT" -name __pycache__ -type d -prune -exec rm -rf {} +
 export BLENDER_USER_RESOURCES='D:\TimelapseSpike\profile'
 export TEMP='D:\TimelapseSpike\tmp' TMP='D:\TimelapseSpike\tmp'
-export IT_CASE=$CASE
-"${BLENDER_EXE:-/d/Blender/5/blender.exe}" --enable-event-simulate "$SCENE" --python "$HERE/scripts/it_blender.py" 2>&1 \
-  | grep -E '^IT |Traceback|Error|error|unfreed|Not freed' || true
+export IT_CASE=$CASE HARD_CASE=$CASE
+"${BLENDER_EXE:-/d/Blender/5/blender.exe}" --enable-event-simulate "$SCENE" --python "$HERE/scripts/${IT_SCRIPT:-it_blender.py}" 2>&1 \
+  | grep -E '^IT |^HARD RESULT|Traceback|Error|error|unfreed|Not freed' || true

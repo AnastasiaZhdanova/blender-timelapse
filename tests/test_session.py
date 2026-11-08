@@ -55,6 +55,21 @@ def test_replay_resume_and_torn_tail(tmp_path):
     s3.close()
 
 
+def test_process_crash_loses_no_frames(tmp_path):
+    """Regression: log lines sat in Python's buffer and were lost when Blender was killed."""
+    s = new_session(tmp_path)
+    for i in range(5):
+        s.add_frame(frame(i), "action", None, True)
+    # simulate a crash: the OS keeps what was flushed, Python buffers are dropped
+    s._log.raw.close() if hasattr(s._log, "raw") else None
+    s._seg_f.raw.close() if hasattr(s._seg_f, "raw") else None
+    s2 = new_session(tmp_path)
+    assert s2.live_ids() == [1, 2, 3, 4, 5]
+    for i in range(5):
+        assert np.array_equal(s2.reader.decode(i + 1), frame(i))
+    s2.close()
+
+
 def test_keyframe_cadence(tmp_path):
     old = S.KEY_EVERY
     S.KEY_EVERY = 4

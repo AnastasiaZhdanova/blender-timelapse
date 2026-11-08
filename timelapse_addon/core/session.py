@@ -180,6 +180,9 @@ class Session:
     # ---- log -----------------------------------------------------------------------------------
     def append(self, ev, sync=False):
         self._log.write((json.dumps(ev, separators=(",", ":")) + "\n").encode("utf-8"))
+        # Hand every line to the OS right away: a Blender crash then loses nothing.
+        # fsync (power loss) stays batched.
+        self._log.flush()
         self._unsynced += 1
         if sync or self._unsynced >= 16:
             self.sync()
