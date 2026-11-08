@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Spike and build output (spike data lives on D:\TimelapseSpike, never in the repo)
+*.mp4
+*.blend1
+/build/
+/dist/
