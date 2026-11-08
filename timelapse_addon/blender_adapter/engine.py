@@ -19,7 +19,7 @@ from ..core.session import Session, session_key_for_path, unsaved_key
 from ..core.settings import SessionSettings, Status
 from ..core.settle import Settle
 from ..core.worker import Worker
-from . import capture_win, undo_reader
+from . import capture, undo_reader
 from .resources import Guard
 
 LONG_MODAL_S = 10.0      # modal operators running longer than this are treated as background tools
@@ -123,8 +123,8 @@ class Engine:
     def start(self):
         if self.recording:
             return
-        if not capture_win.AVAILABLE:
-            raise RuntimeError("Recording is only supported on Windows in this version")
+        if not capture.AVAILABLE:
+            raise RuntimeError("Recording is only supported on Windows in this version (see docs/PLATFORMS.md)")
         if bpy.app.background:
             raise RuntimeError("Recording needs the Blender UI")
         key = self.current_key()
@@ -332,7 +332,7 @@ class Engine:
     _cursor = None
 
     def _hwnd_for(self, win):
-        cands = [(h, w, hh) for h, w, hh in capture_win.process_windows() if (w, hh) == (win.width, win.height)]
+        cands = [(h, w, hh) for h, w, hh in capture.process_windows() if (w, hh) == (win.width, win.height)]
         return cands[0][0] if cands else None
 
     def _free_rect(self, win, area, reg):
@@ -369,7 +369,7 @@ class Engine:
         key = (hwnd, w, h)
         if self._grab_key != key:
             self._release_grabber()
-            self._grabber = capture_win.Grabber(hwnd, w, h)
+            self._grabber = capture.Grabber(hwnd, w, h)
             self._grab_key = key
         if not self._grabber.grab(x, y):
             return None
@@ -399,8 +399,8 @@ class Engine:
             if not motion or self._last_hwnd is None:
                 # remember where the cursor is (window, client->blender coords) for target selection
                 self._cursor = None
-                for h, cw, ch in capture_win.process_windows():
-                    pos = capture_win.cursor_in_client(h)
+                for h, cw, ch in capture.process_windows():
+                    pos = capture.cursor_in_client(h)
                     if pos and 0 <= pos[0] < cw and 0 <= pos[1] < ch:
                         for win in bpy.context.window_manager.windows:
                             if (win.width, win.height) == (cw, ch):
@@ -409,12 +409,12 @@ class Engine:
             if t is not None:
                 win, area, reg = t
                 if motion and self._last_hwnd is not None and self._last_hwnd[0] == win.as_pointer() \
-                        and capture_win.user32.IsWindow(self._last_hwnd[1]):
+                        and capture.is_window(self._last_hwnd[1]):
                     hwnd = self._last_hwnd[1]
                 else:
                     hwnd = self._hwnd_for(win)
                     self._last_hwnd = (win.as_pointer(), hwnd) if hwnd else None
-                if hwnd and not capture_win.is_minimized(hwnd):
+                if hwnd and not capture.is_minimized(hwnd):
                     if full:
                         rect = (0, 0, win.width, win.height)
                     else:

@@ -69,40 +69,74 @@ class TIMELAPSE_AP_prefs(bpy.types.AddonPreferences):
     record_full_window: BoolProperty(name="Record entire Blender interface", default=False)
 
     def draw(self, context):
-        col = self.layout.column()
-        row = col.row()
-        row.prop(self, "storage_folder")
-        row.operator(TIMELAPSE_OT_choose_storage.bl_idname, text="Choose...", icon='FILE_FOLDER')
         eng = engine()
+        layout = self.layout
+
+        box = layout.box()
+        box.label(text="Storage", icon='FILE_FOLDER')
+        row = box.row()
+        row.prop(self, "storage_folder")
+        row.operator(TIMELAPSE_OT_choose_storage.bl_idname, text="Choose...")
         try:
             root = eng._root()
-            col.label(text=f"Session data: {root}", icon='FILE_FOLDER')
+            box.label(text=f"Session data: {root}")
             if storage.is_system_drive(root):
-                box = col.box()
-                box.label(text="This folder is on the system drive.", icon='ERROR')
-                box.label(text="Timelapse data can take several GB; recording pauses below 5 GB free.")
+                warn = box.box()
+                warn.label(text="This folder is on the system drive.", icon='ERROR')
+                warn.label(text="Timelapse data can take several GB; recording pauses below 5 GB free.")
         except storage.StorageError as e:
-            col.label(text=str(e), icon='INFO')
-        row = col.row()
+            box.label(text=str(e), icon='INFO')
+
+        box = layout.box()
+        box.label(text="Video (applies to new sessions)", icon='FILE_MOVIE')
+        row = box.row()
         row.prop(self, "resolution")
         row.prop(self, "quality")
         row.prop(self, "codec")
-        col.label(text="Resolution, quality and codec apply to new sessions.")
-        row = col.row()
+        row = box.row()
         row.prop(self, "playback_fps")
         row.prop(self, "hold_last_frame_s")
-        row = col.row()
+
+        box = layout.box()
+        box.label(text="Capture", icon='VIEW_CAMERA')
+        row = box.row()
         row.prop(self, "settle_ms")
         row.prop(self, "view_sample_hz")
-        col.prop(self, "ffmpeg_path")
-        col.prop(self, "use_gpu_encoder")
-        col.prop(self, "diagnostics")
-        col.separator()
-        col.operator(TIMELAPSE_OT_delete_session.bl_idname, icon='TRASH')
-        box = col.box()
-        box.label(text="Log (newest last)")
+
+        box = layout.box()
+        box.label(text="Export", icon='RENDER_ANIMATION')
+        box.prop(self, "ffmpeg_path")
+        ff = _ffmpeg_cached(self.ffmpeg_path)
+        if ff:
+            box.label(text=f"Using ffmpeg: {ff}", icon='CHECKMARK')
+            box.prop(self, "use_gpu_encoder")
+        else:
+            row = box.row()
+            row.label(text="No ffmpeg found: export uses Blender's own encoder (slower).", icon='INFO')
+            row.operator("wm.url_open", text="Get ffmpeg", icon='URL').url = FFMPEG_URL
+
+        box = layout.box()
+        box.label(text="Advanced", icon='PREFERENCES')
+        box.prop(self, "diagnostics")
+        box.operator(TIMELAPSE_OT_delete_session.bl_idname, icon='TRASH')
+        log = box.box()
+        log.label(text="Log (newest last)")
         for line in list(eng.log.ring)[-8:]:
-            box.label(text=line[:160])
+            log.label(text=line[:160])
+
+
+FFMPEG_URL = "https://ffmpeg.org/download.html"
+_ff_cache = {"key": None, "at": 0.0, "value": None}
+
+
+def _ffmpeg_cached(pref_path):
+    """ffmpeg lookup for the Preferences draw, refreshed at most every 5 s."""
+    from .core.export import find_ffmpeg
+    now = time.monotonic()
+    if _ff_cache["key"] != pref_path or now - _ff_cache["at"] > 5.0:
+        _ff_cache.update(key=pref_path, at=now,
+                         value=find_ffmpeg(bpy.path.abspath(pref_path) if pref_path else ""))
+    return _ff_cache["value"]
 
 
 # ----------------------------------------------------------------------------------------------

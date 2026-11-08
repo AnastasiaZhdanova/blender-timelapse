@@ -81,6 +81,10 @@ def is_minimized(hwnd):
     return bool(user32.IsIconic(hwnd))
 
 
+def is_window(hwnd):
+    return bool(user32.IsWindow(hwnd))
+
+
 def cursor_in_client(hwnd):
     pt = wintypes.POINT()
     if not user32.GetCursorPos(ctypes.byref(pt)) or not user32.ScreenToClient(hwnd, ctypes.byref(pt)):
