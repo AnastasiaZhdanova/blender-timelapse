@@ -9,3 +9,4 @@ __pycache__/
 *.blend1
 /build/
 /dist/
+.test_tmp/
