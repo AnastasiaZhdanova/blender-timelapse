@@ -110,8 +110,9 @@ JPEG comparison skipped (no ffmpeg yet). Undo-OFF design: delta base = last live
   (37 ms/frame including PNG decode), ~3 min for 5,000 frames. Codecs: H.264, H.265, AV1,
   software only. Needs temporary images on the storage drive; the subprocess writes `quit.blend`
   into its TEMP (D8). The VSE did not auto-fit frame sizes (frames must be stored at output size).
-- Not measured yet: ffmpeg through a stdin pipe, NVENC/AMF vs x264 quality, bundling ffmpeg in
-  an extension (wheel or plain binary, size and license). Blocked on installing ffmpeg.
+- Completed in Phase 2 with ffmpeg 9.0.2 (see DECISIONS D18): ffmpeg stdin pipe 2.35 ms/frame at
+  1080p (5,000 frames ~12 s); NVENC/AMF give no clear win for H.264 at 1080p or 4K at matched
+  quality; HEVC NVENC is ~2.4x faster than libx265 at 4K. Bundling ffmpeg is still open (Phase 4).
 
 ## S8 Resource behavior - PASS
 - Probe extension holding every resource type (persistent handler, persistent timer, draw

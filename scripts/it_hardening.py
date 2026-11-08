@@ -96,6 +96,8 @@ elif CASE == "soak":
     import tracemalloc
 
     def sampler():
+        if MOD not in bpy.context.preferences.addons or eng() is None:
+            return None                       # add-on disabled at the end of the run
         if st["t0"] is None:
             st["t0"] = time.perf_counter()
             if os.environ.get("TRACE") == "1":

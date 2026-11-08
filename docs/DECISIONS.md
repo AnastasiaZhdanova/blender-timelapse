@@ -143,3 +143,51 @@ session; frames of the other mode are letterboxed into it.
 ## D17 - Tests run without pytest for now (Decided)
 `scripts/run_tests.py` runs the pytest-style tests on Blender's bundled Python, so nothing has to
 be downloaded. With pytest installed, `pytest tests` runs the same tests.
+
+# Phase 2 (2026-11-08)
+
+## D18 - Software x264 stays the default; GPU encoder is an opt-in preference (Decided)
+Measured with ffmpeg 9.0.2 (gyan.dev essentials) on real recorded frames (spike/s7_ffmpeg.py):
+
+| 1080p, 600 frames | ms/frame | SSIM |
+|---|---|---|
+| libx264 crf 20 veryfast | 2.35 | 0.9974 |
+| h264_nvenc, same bitrate | 2.46 | 0.9945 |
+| h264_amf, same bitrate | 2.12 | 0.9942 |
+
+| 4K, 300 frames | ms/frame | SSIM |
+|---|---|---|
+| libx264 crf 20 veryfast | 12.8 | 0.9984 |
+| h264_nvenc same bitrate / cq 23 | 8.9 / 14.8 | 0.9909 / 0.9988 |
+| libx265 crf 24 veryfast | 19.9 | 0.9974 |
+| hevc_nvenc same bitrate | 8.4 | 0.9943 |
+
+No clear win for H.264 (piping frames is the bottleneck; at matched quality NVENC is slower), so
+per video-export-blender "adopt only for a clear win" the default is software. "Use GPU encoder
+when available" (off by default) picks the first of NVENC / AMF / QSV that passes a 1 s test
+encode (~0.2 s, cached) and uses quality-matched constant-quality settings; it mainly helps HEVC
+at 4K. QSV fails on this machine (no Intel GPU) and is skipped by the test encode.
+
+## D19 - View motion: sample while only navigation runs (Decided)
+While the view changes and no modal operator other than view navigation (rotate, zoom, move,
+dolly, walk, fly, roll, NDOF) is running, the 4 Hz view poll switches to `view_sample_hz`
+(default 15, Preference; 0 = settled view only) and captures one frame per changed sample. It
+returns to 4 Hz 300 ms after the view stops. Samples reuse the last undo state (no stack read)
+and the cached window handle, so a sample costs only the GDI grab and copy (~5 ms). Measured:
+2 s orbit -> 33 frames, 0 dropped; 10 ms timer p95 11.8 ms vs 10.0 ms without sampling.
+
+## D20 - Worker split into prepare and store threads; motion samples dropped first (Decided)
+Resize is the heaviest step. The worker became a two-stage pipeline (prepare: crop, BGRA->RGB,
+resize; store: undo state, encode, write) in strict order. At most 4 frames in flight; a
+view-motion sample is only accepted with fewer than 2 in flight, so action frames are never
+dropped because of orbit samples.
+
+## D21 - Fixed-point separable resize with fused channel swap (Decided)
+Replaced the float32 bilinear resize: 99 ms -> 51 ms per 2361x1300 -> 1920x1056 frame, within
+2 levels of the float reference (unit test). Deltas changing more than 25 % of the frame use
+zlib level 1 (speed over size during view motion).
+
+## D22 - Development ffmpeg (Decided with the owner)
+ffmpeg 9.0.2 essentials (gyan.dev, SHA-256 60f46726...47ba, 114.8 MB zip) installed at
+`D:\Tools\ffmpeg` for development and tests only; not on PATH and not bundled. Bundling and
+licensing are Phase 4 (packaging-release).

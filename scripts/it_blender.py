@@ -200,6 +200,13 @@ elif CASE == "motion":
     S += export_and_wait("it_motion_sw.mp4")
     S += [call(lambda: setattr(p(), "use_gpu_encoder", True))]
     S += export_and_wait("it_motion_gpu.mp4")
+elif CASE == "4k":
+    S += [call(lambda: setattr(p(), "resolution", "4k")),
+          call(lambda: setattr(p(), "ffmpeg_path", "D:/Tools/ffmpeg/bin/ffmpeg.exe")), call(rec_on), wait(1.0)]
+    S += grab(40, 0) + [wait(0.8)] + grab(0, 40) + [wait(0.8)]
+    S += [call(lambda: res.__setitem__("size_4k", eng().worker.call(lambda s: s.size))),
+          call(lambda: res.__setitem__("frames_4k", frames()))]
+    S += export_and_wait("it_4k.mp4")
 elif CASE == "full":
     S += [call(lambda: setattr(p(), "record_full_window", True)), call(rec_on), wait(1.0)]
     S += grab(40, 0) + [wait(0.8)] + grab(0, 40) + [wait(0.8)]
@@ -300,6 +307,19 @@ def evaluate():
         res["encoders_used"] = [json.loads(l).get("encoder") for l in log]
         check("software then GPU encoder used", res["encoders_used"][-2:] == ["ffmpeg:libx264", "ffmpeg:h264_nvenc"],
               res["encoders_used"])
+    elif CASE == "4k":
+        import subprocess
+        w, h = res["size_4k"]
+        check("4K session: long edge 3840, even dims", max(w, h) == 3840 and w % 2 == 0 and h % 2 == 0, (w, h))
+        ex = res["export_it_4k.mp4"]
+        out = subprocess.run(["D:/Tools/ffmpeg/bin/ffprobe.exe", "-v", "error", "-select_streams", "v:0",
+                              "-count_frames", "-show_entries", "stream=codec_name,pix_fmt,width,height,nb_read_frames",
+                              "-of", "json", ex["target"]], capture_output=True, text=True).stdout if ex["exists"] else "{}"
+        st = (json.loads(out).get("streams") or [{}])[0]
+        live = sum(1 for f in res["frames_4k"] if f[2] == "live")
+        check("4K export plays: h264 yuv420p 3840 wide, frames = live + hold",
+              st.get("width") == w and st.get("pix_fmt") == "yuv420p" and int(st.get("nb_read_frames", 0)) == live + 60,
+              {"probe": st, "secs": ex["seconds"]})
     elif CASE == "reload":
         check("handlers survive file load", res["handlers_before"] == res["handlers_after"] > 0,
               [res["handlers_before"], res["handlers_after"]])

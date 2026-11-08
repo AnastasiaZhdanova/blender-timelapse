@@ -26,6 +26,13 @@ def test_delta_roundtrip_and_small_rect():
     assert np.array_equal(codec.decode(blob, a), b)
 
 
+def test_whole_image_change_becomes_keyframe():
+    a, b = img(seed=1), img(seed=2)                  # every pixel differs
+    blob = codec.encode(2, b, 1, a)
+    assert codec.read_header(blob)["base"] == 0
+    assert np.array_equal(codec.decode(blob), b)
+
+
 def test_identical_delta_is_empty():
     a = img()
     blob = codec.encode(2, a, 1, a)

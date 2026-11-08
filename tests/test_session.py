@@ -129,5 +129,22 @@ def test_undo_off_then_new_action_base_is_last_live(tmp_path):
     s2.close()
 
 
+def test_view_change_stored_as_keyframe_and_chain_resets(tmp_path):
+    s = new_session(tmp_path)
+    rng = np.random.default_rng(0)
+    s.add_frame(frame(1), "action", None, True)
+    s.add_frame(frame(2), "action", None, True)
+    view = rng.integers(0, 255, (24, 32, 3), dtype=np.uint8)
+    fid = s.add_frame(view, "view", None, True)
+    ix = s.reader.index[fid]
+    assert ix.base == 0 and ix.chain == 0
+    edited = view.copy()
+    edited[2:4, 5:9] = 0                                 # small local change after the view move
+    nxt = s.add_frame(edited, "action", None, True)
+    assert s.reader.index[nxt].base == fid and s.reader.index[nxt].chain == 1
+    assert np.array_equal(s.reader.decode(nxt), edited)
+    s.close()
+
+
 def test_session_key_stable():
     assert session_key_for_path("D:/a/b.blend") == session_key_for_path("D:\\a\\b.blend")

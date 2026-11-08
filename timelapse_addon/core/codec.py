@@ -49,9 +49,11 @@ def encode(frame_id, img, base_id=0, base_img=None, level=LEVEL):
             raw = b""
         else:
             x0, y0, x1, y1 = r
+            if (x1 - x0) * (y1 - y0) > 0.5 * w * h:
+                # Whole-image change (view motion): a keyframe is smaller than the XOR delta and
+                # faster to encode (Phase 2 measurement: 626 KB vs 722 KB at 1080p).
+                return encode(frame_id, img, 0, None, level)
             raw = np.bitwise_xor(img[y0:y1, x0:x1], base_img[y0:y1, x0:x1]).tobytes()
-            if (x1 - x0) * (y1 - y0) > 0.25 * w * h:
-                level = min(level, 1)              # big change (view motion): favor speed
     payload = zlib.compress(raw, level)
     head = HEADER.pack(MAGIC, frame_id, base_id, w, h, x0, y0, x1, y1, len(payload),
                        zlib.crc32(payload) & 0xffffffff)

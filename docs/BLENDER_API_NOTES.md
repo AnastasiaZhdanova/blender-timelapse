@@ -62,3 +62,10 @@ Machine: Windows 11, RTX 4060 Laptop (driver 610.62), OpenGL 4.6 unless noted. S
 | Python file buffers on crash | 5.1.2 | `os._exit` (like a crash) drops unflushed Python buffers; data handed to the OS with `flush()` survives. | 2026-11-08 |
 | `blender --command extension build/validate` | 5.1.2 | Builds `blender_timelapse-0.1.0.zip` (34 KB) from `timelapse_addon/`; validate passes. | 2026-11-08 |
 | Background Blender as encoder (VSE image strip) | 5.1.2 | Video output needs `image_settings.media_type = 'VIDEO'` before `file_format = 'FFMPEG'` (new in 5.x). The image strip does not auto-fit other sizes. | 2026-11-08 |
+
+## Phase 2 findings
+| API / tool | Version | Observed | Date |
+|---|---|---|---|
+| `Window.modal_operators` during navigation | 5.1.2 | MMB orbit shows `VIEW3D_OT_rotate` for the whole drag; wheel zoom runs no modal operator (view changes in steps). | 2026-11-08 |
+| ffmpeg 9.0.2 essentials encoders | ffmpeg 9.0.2 | libx264, libx265, h264/hevc/av1_nvenc, h264/hevc/av1_amf, *_qsv listed; QSV fails at runtime without an Intel GPU (`-22 Invalid argument`), so detection must test-encode. | 2026-11-08 |
+| ffmpeg rawvideo stdin pipe | ffmpeg 9.0.2 | 1080p libx264 veryfast 2.35 ms/frame incl. pipe; 87 frames exported in 0.5 s from the add-on. | 2026-11-08 |

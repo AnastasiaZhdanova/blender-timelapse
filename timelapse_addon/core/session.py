@@ -254,7 +254,10 @@ class Session:
         if base is None or chain >= KEY_EVERY:
             blob, base_id, chain = codec.encode(fid, img), 0, 0
         else:
-            blob, base_id = codec.encode(fid, img, base.id, base_img), base.id
+            blob = codec.encode(fid, img, base.id, base_img)
+            base_id = codec.read_header(blob)["base"]          # the codec may choose a keyframe
+            if base_id == 0:
+                chain = 0
         sf = self._seg_file(len(blob))
         off = sf.tell()
         sf.write(blob)
