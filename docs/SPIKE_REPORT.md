@@ -8,7 +8,7 @@ real input driven through `--enable-event-simulate` / `Window.event_simulate()`.
 hands-on session, was run as an automated equivalent at the owner's request (see "Not covered").
 Test scenes: default cube, 1.3M-face and 5.2M-face sculpt spheres.
 
-## Verdict: GO, conditional on two owner decisions (D3 capture path, D4 undo identification)
+## Verdict: GO (owner approved D3 capture path and D4 undo identification on 2026-11-08)
 
 | # | Experiment | Verdict | Chosen approach |
 |---|---|---|---|

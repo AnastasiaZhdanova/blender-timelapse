@@ -28,7 +28,7 @@ Evidence for every number: `docs/SPIKE_REPORT.md` and the scripts in `spike/`.
   motion, not just end states).
 - **Reason:** the brief allows this as the single periodic task; it reads floats only.
 
-## D3 - Pixel capture path (Proposed, owner decision needed)
+## D3 - Pixel capture path (Decided: approved by the owner 2026-11-08)
 - **Finding:** `GPUOffScreen.draw_view3d` (fast, clean, no UI) **does not show sculpt strokes**
   in 5.1.2: it draws a stale mesh batch. Forcing a refresh (`mesh.update_tag()` + evaluation)
   costs ~110 ms per stroke at 1.3M faces and ~350 ms at 5.2M, and slows the next strokes.
@@ -49,7 +49,7 @@ Evidence for every number: `docs/SPIKE_REPORT.md` and the scripts in `spike/`.
   is doable, Wayland is restricted). Needs an owner decision because it changes what
   "viewport only" looks like.
 
-## D4 - Undo/redo identification (Proposed, owner decision needed)
+## D4 - Undo/redo identification (Decided: approved by the owner 2026-11-08)
 - **Finding:** public signals are not enough. Counting handler calls against our own commit
   count diverged permanently after two quick actions inside one settle window. Pixel-hash
   matching chose the wrong frame when two states looked identical, and fails after the view
