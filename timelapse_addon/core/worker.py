@@ -187,7 +187,7 @@ class Worker:
                     kind = undo_like
         elif kind == "action" and (nu or nr):
             kind = undo_like
-        self.status.live_frames = len(s.live_ids())
+        self.status.live_frames = s.timeline.live_count
         img = p.get("image")
         if img is None:
             return
@@ -195,4 +195,4 @@ class Worker:
             return                                   # OFF: undo/redo leave no frame
         fid = s.add_frame(img, kind, step, record_undo)
         if fid is not None:
-            self.status.live_frames = len(s.live_ids())
+            self.status.live_frames = s.timeline.live_count

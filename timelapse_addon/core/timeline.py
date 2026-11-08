@@ -25,11 +25,15 @@ class Frame:
 
 
 class Timeline:
+    """Phase 3: status updates touch only frames whose undo step is still in Blender's stack (at
+    most ~34 steps) or was just cut off, so the cost per settle does not grow with session length."""
+
     def __init__(self):
         self.frames = []           # ordered by id (= sequence)
         self._by_id = {}
+        self._by_step = {}         # step id -> frames that can still change status
         self.next_id = 1
-        self.removed_steps = set() # step ids cut off for good
+        self.live_count = 0
 
     # ---- frames ----------------------------------------------------------------------------
     def add_frame(self, kind, step, record_undo, frame_id=None):
@@ -38,6 +42,9 @@ class Timeline:
         f = Frame(fid, kind, step, pinned=bool(record_undo) or step is None)
         self.frames.append(f)
         self._by_id[fid] = f
+        self.live_count += 1
+        if not f.pinned:
+            self._by_step.setdefault(step, []).append(f)
         return f
 
     def get(self, fid):
@@ -52,36 +59,49 @@ class Timeline:
                 return f
         return None
 
+    def _set(self, f, status):
+        if f.status == LIVE:
+            self.live_count -= 1
+        if status == LIVE:
+            self.live_count += 1
+        f.status = status
+
     # ---- undo state ----------------------------------------------------------------------
     def apply_stack(self, tracker, removed, record_undo):
         """Recompute statuses after an undo-stack read. Returns [(frame_id, new_status)].
 
-        `tracker` must offer position(step_id) and .active; `removed` are step ids cut off.
+        `tracker` must offer .ids and .active; `removed` are step ids cut off for good.
         Only events processed while record_undo is OFF change statuses.
         """
-        self.removed_steps |= set(removed)
-        if record_undo:
-            return []
         changes = []
-        for f in self.frames:
-            if f.pinned or f.status == DISCARDED or f.step is None:
-                continue
-            new = self._status_for(f, tracker)
-            if new != f.status:
-                f.status = new
-                changes.append((f.id, new))
+        for step in removed:                        # cut off: discarded for good (even if ON now)
+            for f in self._by_step.pop(step, ()):
+                if record_undo:
+                    continue
+                if f.status != DISCARDED:
+                    self._set(f, DISCARDED)
+                    changes.append((f.id, DISCARDED))
+        if record_undo:
+            self._prune(tracker)
+            return changes
+        for pos, step in enumerate(tracker.ids):
+            new = LIVE if pos <= tracker.active else UNDONE
+            for f in self._by_step.get(step, ()):
+                if f.status != new and f.status != DISCARDED:
+                    self._set(f, new)
+                    changes.append((f.id, new))
+        self._prune(tracker)
         return changes
 
-    def _status_for(self, f, tracker):
-        if f.step in self.removed_steps:
-            return DISCARDED
-        pos = tracker.position(f.step)
-        if pos is None:              # fell off the bottom of the stack: history, keep it
-            return LIVE if f.status == LIVE else f.status
-        return LIVE if pos <= tracker.active else UNDONE
+    def _prune(self, tracker):
+        """Steps that left the stack (fell off the bottom) can never change again."""
+        if len(self._by_step) > len(tracker.ids):
+            keep = set(tracker.ids)
+            for step in [s for s in self._by_step if s not in keep]:
+                del self._by_step[step]
 
     def set_status(self, fid, status):
         """Replay helper."""
         f = self._by_id.get(fid)
-        if f is not None:
-            f.status = status
+        if f is not None and f.status != status:
+            self._set(f, status)

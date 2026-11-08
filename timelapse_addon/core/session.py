@@ -213,6 +213,7 @@ class Session:
         for f in resumed_before:
             f.pinned = True
             f.step = None
+        tl._by_step.clear()          # undo steps of a previous run can never change again
 
     # ---- frames --------------------------------------------------------------------------------
     def _seg_file(self, need):

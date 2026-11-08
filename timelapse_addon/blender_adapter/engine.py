@@ -95,7 +95,7 @@ class Engine:
         sess = Session(fs, self.root, key, self._session_settings(), bpy.data.filepath).open()
         self.worker = Worker(sess, self.status, self.log, sess.settings.long_edge).start()
         self.session_key = key
-        self.status.live_frames = len(sess.live_ids())
+        self.status.live_frames = sess.timeline.live_count
 
     def _close_worker(self):
         if self.worker is not None:

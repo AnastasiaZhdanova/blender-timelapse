@@ -81,3 +81,56 @@ def test_last_live_skips_hidden():
     u = tr.update(addrs, 1, 2, 0)
     tl.apply_stack(tr, u.removed, False)
     assert tl.last_live().id == 2
+
+
+def _reference_statuses(frames, removed_all, tracker):
+    """The original O(n) algorithm, kept as an oracle (record_undo OFF throughout)."""
+    out = {}
+    for fid, step, status in frames:
+        if step in removed_all:
+            out[fid] = DISCARDED
+        elif status == DISCARDED:
+            out[fid] = DISCARDED
+        else:
+            pos = tracker.position(step)
+            out[fid] = status if pos is None else (LIVE if pos <= tracker.active else UNDONE)
+    return out
+
+
+def test_incremental_timeline_matches_reference_on_random_sequences():
+    import random
+    for seed in range(60):
+        rnd = random.Random(seed)
+        tr, tl = UndoTracker(), Timeline()
+        stack, active, counter = ["o"], 0, 0
+        tr.update(stack, 0)
+        tl.add_frame("baseline", tr.active_id(), False)
+        ref = {1: LIVE}
+        ref_frames = {1: tr.active_id()}
+        removed_all = set()
+        for _ in range(300):
+            r = rnd.random()
+            nu = nr = 0
+            if r < 0.25 and active > 0:
+                active -= 1
+                nu = 1
+            elif r < 0.4 and active < len(stack) - 1:
+                active += 1
+                nr = 1
+            else:
+                counter += 1
+                stack = stack[:active + 1] + [f"s{counter}"]
+                if len(stack) > 34:
+                    stack = [stack[0]] + stack[2:]
+                active = len(stack) - 1
+            u = tr.update(stack, active, nu, nr)
+            removed_all |= u.removed
+            tl.apply_stack(tr, u.removed, False)
+            if not nu and not nr:
+                f = tl.add_frame("action", tr.active_id(), False)
+                ref_frames[f.id] = f.step
+                ref[f.id] = LIVE
+            ref = _reference_statuses([(fid, ref_frames[fid], ref[fid]) for fid in ref], removed_all, tr)
+            got = {f.id: f.status for f in tl.frames}
+            assert got == ref, (seed, [(k, got[k], ref[k]) for k in got if got[k] != ref[k]][:5])
+            assert tl.live_count == sum(1 for s in got.values() if s == LIVE)
