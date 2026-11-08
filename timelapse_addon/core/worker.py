@@ -43,6 +43,15 @@ class Worker:
         self.thread = threading.Thread(target=self._run, name="timelapse-worker", daemon=True)
         self.failures = 0
         self.stopped = False
+        self.last_error = ""
+        self.storage_error = ""
+
+    def healthy(self):
+        """False when a thread died or storing failed repeatedly; the engine then pauses."""
+        if self.stopped:
+            return True
+        alive = self.thread.is_alive() and self.prep_thread.is_alive()
+        return alive and self.failures < 3
 
     def start(self):
         self.prep_thread.start()
@@ -139,9 +148,12 @@ class Worker:
                 try:
                     self._settle(p)
                     self.failures = 0
-                except Exception:
+                except Exception as e:
                     self.failures += 1
                     self.status.errors += 1
+                    self.last_error = f"{type(e).__name__}: {e}"[:200]
+                    if isinstance(e, OSError):
+                        self.storage_error = self.last_error    # disk full, drive removed, ...
                     self.log("worker.error", trace=traceback.format_exc()[-1500:])
                 finally:
                     if p.get("had_pixels"):

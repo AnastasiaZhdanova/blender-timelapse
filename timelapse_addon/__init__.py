@@ -37,8 +37,16 @@ def register():
     def on_save_post(*_):
         eng.guard.wrap("save_post", eng.rekey_after_save)()
 
+    def _exit():
+        job = eng.export_job
+        if job is not None and job.state in ("pending", "running"):
+            job.cancel()                       # kills the encoder; the job removes its partial file
+            if job.thread is not None:
+                job.thread.join(3.0)
+        eng.shutdown(keep_recording_flag=True)
+
     def on_exit(*_):
-        eng.guard.wrap("exit", lambda: eng.shutdown(keep_recording_flag=True))()
+        eng.guard.wrap("exit", _exit)()
 
     for fn in (eng.cb_depsgraph, eng.cb_undo, eng.cb_redo):
         fn._bpy_persistent = True    # same marker bpy.app.handlers.persistent sets

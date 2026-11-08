@@ -31,6 +31,17 @@ def find_ffmpeg(pref_path=""):
     return shutil.which("ffmpeg")
 
 
+def estimate_export_bytes(n_frames, size, uses_ffmpeg, fps=30, hold_s=2.0):
+    """Conservative free-space needs: (target drive, storage tmp). The mp4 is small (measured
+    ~3-10 KB/frame at 1080p); the Blender fallback writes one PNG per frame (level 1 ~ 2 bytes/px)."""
+    w, h = size
+    n = n_frames + hold_frames(fps, hold_s)
+    per_frame_video = max(20_000, w * h // 40)          # generous for 4K / busy frames
+    need_target = 64 * 2**20 + n * per_frame_video
+    need_tmp = 0 if uses_ffmpeg else 256 * 2**20 + n * w * h          # ~1 byte/px per temp PNG
+    return need_target, need_tmp
+
+
 def partial_path(target):
     root, ext = os.path.splitext(target)
     return root + ".partial" + (ext or ".mp4")

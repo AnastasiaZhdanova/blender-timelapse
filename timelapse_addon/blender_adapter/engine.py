@@ -23,6 +23,8 @@ from .resources import Guard
 
 LONG_MODAL_S = 10.0      # modal operators running longer than this are treated as background tools
 VIEW_STABLE_S = 0.3      # view unchanged this long -> leave motion sampling
+PAUSE_FREE_BYTES = 512 * 1024 ** 2      # stop recording below this much free space
+WARN_FREE_BYTES = 2 * 1024 ** 3         # status warning below this
 NAV_OPS = {"VIEW3D_OT_rotate", "VIEW3D_OT_zoom", "VIEW3D_OT_move", "VIEW3D_OT_dolly", "VIEW3D_OT_walk",
            "VIEW3D_OT_fly", "VIEW3D_OT_view_roll", "VIEW3D_OT_zoom_border", "VIEW3D_OT_ndof_orbit",
            "VIEW3D_OT_ndof_orbit_zoom", "VIEW3D_OT_ndof_pan", "VIEW3D_OT_ndof_all"}
@@ -116,11 +118,16 @@ class Engine:
         if bpy.app.background:
             raise RuntimeError("Recording needs the Blender UI")
         key = self.current_key()
+        if self.worker is not None and not self.worker.healthy():
+            self.log("worker.restart", error=self.worker.storage_error or self.worker.last_error)
+            self._close_worker()                    # start over after a storage problem
         if self.worker is None or (key and key != self.session_key):
             self._close_worker()
             self._open_worker(key or unsaved_key())
         p = self.prefs()
         self.settle = Settle((p.settle_ms if p else 300) / 1000.0)
+        self.alert = ""
+        self._space_checked = -1e9                  # check free space on the first capture
         self.recording = True
         self.undo_ok = undo_reader.available()
         self.worker.call(lambda s: s.set_meta(recording=True))
@@ -359,6 +366,8 @@ class Engine:
         settle) and the previous target window is reused, so it costs only the grab + copy."""
         if self.worker is None:
             return
+        if not self._can_record():
+            return
         p = self.prefs()
         record_undo = p.record_undo if p else True
         full = p.record_full_window if p else False
@@ -410,6 +419,39 @@ class Engine:
 
     _last_hwnd = None
 
+    def _can_record(self):
+        """Stops recording (with a clear status) before the drive fills up or when storing keeps
+        failing (disk full, drive removed). Free space is checked at most every 10 s."""
+        if not self.worker.healthy():
+            err = self.worker.storage_error or self.worker.last_error or "worker stopped"
+            self._alert(f"Recording paused: storage problem ({err[:60]})")
+            return False
+        now = time.monotonic()
+        if now - self._space_checked > 10.0:
+            self._space_checked = now
+            try:
+                self._free = storage.free_bytes(self.root)
+            except OSError as e:
+                self._alert(f"Recording paused: storage folder unavailable ({e.__class__.__name__})")
+                return False
+        if self._free < PAUSE_FREE_BYTES:
+            self._alert("Storage full: recording paused")
+            return False
+        return True
+
+    _space_checked = -1e9
+    _free = 1 << 62
+
+    def _alert(self, text):
+        self.log("alert", text=text)
+        try:
+            self.pause()
+        finally:
+            self.alert = text
+            self.status.text = text
+
+    alert = ""
+
     # ------------------------------------------------------------------------------------------
     def _feature_disabled(self, feature):
         self.status.text = f"Paused after repeated errors ({feature})"
@@ -424,6 +466,12 @@ class Engine:
             pct = int(100 * self.export_job.done / max(1, self.export_job.total))
             self.status.text = f"Exporting {pct} %"
             return
+        if self.alert and not self.recording:
+            self.status.text = self.alert          # sticky until the next Record
+            return
+        if self._notice and time.monotonic() < self._notice[1]:
+            self.status.text = self._notice[0]     # e.g. "Saved: name.mp4", shown for a few seconds
+            return
         base = "Recording" if self.recording else "Paused"
         extra = "" if self.undo_ok or not self.recording else " · undo removal off"
         self.status.text = f"{base} · {n:,} frames{extra}"
@@ -431,14 +479,20 @@ class Engine:
         if self.root and now - self._free_checked > 30.0:
             self._free_checked = now
             try:
-                self._low_space = storage.free_bytes(self.root) < 2 * 1024 ** 3
+                self._low_space = storage.free_bytes(self.root) < WARN_FREE_BYTES
             except OSError:
                 self._low_space = False
         if self._low_space:
-            self.status.text = "Storage almost full"
+            self.status.text = f"Storage almost full · {n:,} frames"
 
     _free_checked = -1e9
     _low_space = False
+    _notice = None
+
+    def notify(self, text, seconds=6.0):
+        """Show a message in the status line for a few seconds (export results)."""
+        self._notice = (text, time.monotonic() + seconds)
+        self.status.text = text
 
     def status_text(self):
         if self.export_job is None or self.export_job.state != "running":

@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from it_driver import Runner, grab, key, stroke, wait, call, move, text, path, ev, view3d  # noqa: E402
 
 CASE = os.environ.get("IT_CASE", "model")
-ROOT = "D:/TimelapseSpike/it_root"
+ROOT = os.environ.get("IT_ROOT", "D:/TimelapseSpike/it_root")
 MOD = "bl_ext.user_default.blender_timelapse"
 OUT = f"D:/TimelapseSpike/it/result_{CASE}.json"
 res = {"case": CASE, "checks": {}, "errors": []}

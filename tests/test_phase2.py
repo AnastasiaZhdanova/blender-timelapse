@@ -125,3 +125,10 @@ def test_motion_samples_attach_to_current_undo_step(tmp_path):
     # undoing 'a' hides the action frame AND the orbit samples taken while 'a' was the state
     assert frames == [("baseline", "live"), ("action", "undone"), ("view", "undone"),
                       ("view", "undone"), ("view", "undone")]
+
+
+def test_export_space_estimate():
+    t, tmp = E.estimate_export_bytes(5000, (1920, 1080), uses_ffmpeg=True)
+    assert tmp == 0 and 100 * 2**20 < t < 2 * 2**30
+    t2, tmp2 = E.estimate_export_bytes(5000, (1920, 1080), uses_ffmpeg=False)
+    assert t2 == t and tmp2 > 5000 * 1920 * 1080

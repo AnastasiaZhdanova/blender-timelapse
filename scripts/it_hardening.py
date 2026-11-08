@@ -24,8 +24,8 @@ from it_driver import Runner, grab, key, stroke, wait, call, move, path, ev, vie
 
 CASE = os.environ.get("HARD_CASE", "cycle")
 MOD = "bl_ext.user_default.blender_timelapse"
-ROOT = "D:/TimelapseSpike/it_root"
-OUT = f"D:/TimelapseSpike/it/hard_{CASE}.json"
+ROOT = os.environ.get("IT_ROOT", "D:/TimelapseSpike/it_root")
+OUT = f"D:/TimelapseSpike/it/hard_{CASE}{os.environ.get('IT_TAG', '')}.json"
 res = {"case": CASE, "samples": []}
 
 
@@ -134,7 +134,8 @@ elif CASE == "soak":
         r = RUN[0]
         r.steps[r.i + 1:r.i + 1] = block()
 
-    S += [call(enable), wait(0.7), call(lambda: eng().start()),
+    rec = os.environ.get("SOAK_REC", "1") == "1"         # 0 = add-on enabled but not recording (baseline)
+    S += [call(enable), wait(0.7), call(lambda: eng().start() if rec else None),
           call(lambda: bpy.app.timers.register(sampler, first_interval=0.0)), wait(0.5), expand]
 
 RUN = []

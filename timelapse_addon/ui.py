@@ -150,7 +150,7 @@ class TIMELAPSE_OT_export(bpy.types.Operator, ExportHelper):
         job = eng.export_job
         if job is not None and job.state == "running":
             job.cancel()
-            eng.status.text = "Export cancelled"
+            eng.notify("Export cancelled")
             return {'CANCELLED'}
         try:
             eng._ensure_fs()
@@ -170,7 +170,7 @@ class TIMELAPSE_OT_export(bpy.types.Operator, ExportHelper):
         try:
             start_export(eng, target)
         except Exception as e:
-            eng.status.text = f"Export failed: {e}"[:120]
+            eng.notify(f"Export failed: {e}"[:120], seconds=30)
             eng.log("export.error", error=repr(e))
             self.report({'WARNING'}, str(e)[:200])
             return {'CANCELLED'}
@@ -183,12 +183,20 @@ def start_export(eng, target):
     if storage.is_system_drive(target):
         eng.log("export.system_drive_warning", target=target)
     eng.fs.allow(target_dir)                      # the user chose this folder
+    eng.fs.makedirs(target_dir)                   # a folder typed into the file browser may not exist yet
     if eng.worker is None:
         key = eng.current_key()
         if not key or not os.path.exists(eng.session_dir(key)):
             raise RuntimeError("No timelapse recorded for this file yet")
         eng._open_worker(key)
     ids, index = eng.worker.call(lambda s: s.snapshot(), timeout=30)
+    from .core.export import find_ffmpeg, estimate_export_bytes
+    need_target, need_tmp = estimate_export_bytes(len(ids), eng.worker.call(lambda s: s.size) or (1920, 1080),
+                                                  uses_ffmpeg=bool(find_ffmpeg(bpy.path.abspath(prefs().ffmpeg_path))))
+    if storage.free_bytes(target_dir) < need_target:
+        raise RuntimeError(f"Not enough free space in {target_dir} (needs ~{need_target // 2**20} MB)")
+    if need_tmp and storage.free_bytes(eng.root) < need_tmp:
+        raise RuntimeError(f"Not enough free space for the export's temporary images (~{need_tmp // 2**20} MB)")
     if not ids:
         raise RuntimeError("Nothing recorded yet")
     sess_settings = eng.worker.call(lambda s: s.settings)
@@ -224,11 +232,11 @@ def _poll_export():
         _redraw_panels()
         return 0.5
     if job.state == "ok":
-        eng.status.text = f"Saved: {os.path.basename(job.target)}"
+        eng.notify(f"Saved: {os.path.basename(job.target)}")
     elif job.state == "cancelled":
-        eng.status.text = "Export cancelled"
+        eng.notify("Export cancelled")
     else:
-        eng.status.text = f"Export failed: {job.error}"[:120]
+        eng.notify(f"Export failed: {job.error}"[:120], seconds=30)
     eng.log("export.end", state=job.state, encoder=job.encoder, error=job.error)
     eng.export_job = None
     _redraw_panels()
