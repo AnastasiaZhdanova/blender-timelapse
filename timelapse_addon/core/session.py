@@ -242,8 +242,7 @@ class Session:
             raise codec.CodecError(f"frame size {w}x{h} differs from session size {self.size}")
         hsh = img_hash(img)
         base, base_img = self._base()
-        if skip_identical and kind != "baseline" and base is not None and \
-                self.reader.index[base.id].hash == hsh:
+        if skip_identical and base is not None and self.reader.index[base.id].hash == hsh:
             return None
         fid = self.timeline.next_id
         chain = 0

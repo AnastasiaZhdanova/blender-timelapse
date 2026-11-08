@@ -1,0 +1,235 @@
+"""In-Blender integration test for the add-on (Windows, UI mode, event simulation).
+
+    scripts/it_run.sh model|sculpt|toggle|resume1|resume2
+Writes a JSON result to D:/TimelapseSpike/it/result_<case>.json and prints IT lines.
+"""
+import hashlib
+import json
+import os
+import sys
+import time
+import traceback
+
+import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from it_driver import Runner, grab, key, stroke, wait, call, move, text, path, ev, view3d  # noqa: E402
+
+CASE = os.environ.get("IT_CASE", "model")
+ROOT = "D:/TimelapseSpike/it_root"
+MOD = "bl_ext.user_default.blender_timelapse"
+OUT = f"D:/TimelapseSpike/it/result_{CASE}.json"
+res = {"case": CASE, "checks": {}, "errors": []}
+
+
+def check(name, cond, detail=None):
+    res["checks"][name] = {"ok": bool(cond), "detail": detail}
+    print("IT", "PASS" if cond else "FAIL", name, detail if detail is not None else "", flush=True)
+
+
+def eng():
+    return sys.modules[MOD].get_engine()
+
+
+def p():
+    return bpy.context.preferences.addons[MOD].preferences
+
+
+def undo_n():
+    from importlib import import_module
+    ur = import_module(MOD + ".blender_adapter.undo_reader")
+    e = eng()
+    e._ensure_fs()
+    addrs, active, _ = ur.read(e.tmp_dir(), e.fs)
+    return len(addrs), active
+
+
+def frames():
+    return eng().worker.call(lambda s: [(f.id, f.kind, f.status) for f in s.timeline.frames])
+
+
+def scene_sig():
+    h = hashlib.sha1()
+    for ob in sorted(bpy.data.objects, key=lambda o: o.name):
+        h.update(ob.name.encode())
+        h.update(repr([round(x, 6) for row in ob.matrix_world for x in row]).encode())
+        if ob.type == 'MESH':
+            h.update(f"{len(ob.data.vertices)}/{len(ob.data.polygons)}".encode())
+    return h.hexdigest()
+
+
+def setup():
+    bpy.context.preferences.view.show_developer_ui = True    # test profile only: F3 finds operators
+    bpy.ops.preferences.addon_enable(module=MOD)
+    p().storage_folder = ROOT
+    p().record_undo = True
+    p().record_full_window = False
+    win, area, reg = view3d()
+    r = area.spaces.active.region_3d
+    r.view_location = (0, 0, 0)
+    r.view_distance = 3.2 if CASE == "sculpt" else 12.0
+
+
+def rec_on():
+    eng().start()
+
+
+def rec_off():
+    eng().pause()
+
+
+def set_undo(v):
+    def f():
+        p().record_undo = v
+    return f
+
+
+def export_and_wait(name):
+    from importlib import import_module
+    ui = import_module(MOD + ".ui")
+    target = os.path.join(ROOT, "Exports", name)
+    st = {}
+
+    def start():
+        st["t0"] = time.perf_counter()
+        ui.start_export(eng(), target)
+
+    def poll():
+        job = eng().export_job
+        if job is not None and job.state in ("pending", "running"):
+            return ("repeat", 0.5)
+        st["s"] = time.perf_counter() - st["t0"]
+        return None
+    return [call(start), poll, wait(0.6), call(lambda: res.__setitem__(f"export_{name}", {
+        "target": target, "exists": os.path.exists(target), "seconds": round(st.get("s", -1), 1),
+        "partial_left": os.path.exists(target.replace(".mp4", ".partial.mp4")), "status": eng().status.text}))]
+
+
+def video_frames(path_):
+    clip = bpy.data.movieclips.load(path_)
+    n, size = clip.frame_duration, tuple(clip.size)
+    bpy.data.movieclips.remove(clip)
+    return n, size
+
+
+# ----------------------------------------------------------------------------------------------
+S = [call(setup), wait(1.0), move(0, 0)]
+if CASE == "model":
+    S += [call(lambda: res.__setitem__("dirty0", bpy.data.is_dirty)),
+          call(lambda: res.__setitem__("sig0", scene_sig())),
+          call(rec_on), wait(1.0),
+          call(rec_off), call(rec_on), wait(1.0),
+          call(lambda: res.__setitem__("dirty_after_toggle", bpy.data.is_dirty)),
+          call(lambda: res.__setitem__("sig_after_toggle", scene_sig()))]
+    # ON mode: 3 actions, undo, redo
+    for dx, dy in ((40, 0), (0, 40), (-40, 0)):
+        S += grab(dx, dy) + [wait(0.8)]
+    S += key('Z', ctrl=True) + [wait(0.8)] + key('Z', ctrl=True, shift=True) + [wait(0.8)]
+    S += [call(lambda: res.__setitem__("frames_on", frames()))]
+    # OFF mode: 2 actions, undo 2, redo 1, new action (discards one)
+    S += [call(set_undo(False))]
+    for dx, dy in ((30, 30), (-30, 30)):
+        S += grab(dx, dy) + [wait(0.8)]
+    S += key('Z', ctrl=True) + [wait(0.6)] + key('Z', ctrl=True) + [wait(0.8)]
+    S += key('Z', ctrl=True, shift=True) + [wait(0.8)]
+    S += grab(0, -50) + [wait(0.8)]
+    S += [call(lambda: res.__setitem__("frames_off", frames()))]
+    # view change -> view frame
+    S += [move(0, 0), ev('MIDDLEMOUSE', 'PRESS')] + path(0, 0, 120, 30, 10) + [ev('MIDDLEMOUSE', 'RELEASE'), wait(1.5)]
+    S += [call(lambda: res.__setitem__("frames_view", frames()))]
+    # idle: no frames
+    S += [call(lambda: res.__setitem__("n_before_idle", len(frames()))), wait(5.0),
+          call(lambda: res.__setitem__("n_after_idle", len(frames())))]
+    S += export_and_wait("it_model.mp4")
+elif CASE == "sculpt":
+    S += [call(rec_on), wait(1.0)]
+    for i in range(6):
+        S += stroke(-150, -120 + 45 * i, 150, -100 + 45 * i) + [wait(0.7)]
+    S += [move(-150, 170), ev('LEFTMOUSE', 'PRESS')] + path(-150, 170, 0, 175, 5) + [wait(1.0)] + \
+         path(0, 175, 150, 180, 5) + [ev('LEFTMOUSE', 'RELEASE'), wait(0.8)]     # pen rests 1 s
+    S += [call(lambda: res.__setitem__("frames_sculpt", frames()))]
+    S += export_and_wait("it_sculpt.mp4")
+elif CASE == "toggle":
+    # Record via the real UI (F3 operator search) must not add an undo step or dirty the file
+    S += [call(lambda: res.__setitem__("undo_before", undo_n())),
+          call(lambda: res.__setitem__("dirty0", bpy.data.is_dirty))]
+    S += key('F3') + [wait(0.6)] + text("record / pause") + [wait(0.6)] + key('RET') + [wait(1.0)]
+    S += [call(lambda: res.__setitem__("recording_after_f3", eng().recording)),
+          call(lambda: res.__setitem__("undo_after", undo_n())),
+          call(lambda: res.__setitem__("dirty_after", bpy.data.is_dirty))]
+elif CASE == "resume1":
+    S += [call(rec_on), wait(1.0)] + grab(40, 0) + [wait(0.8)] + grab(0, 40) + [wait(0.8)]
+    S += [call(lambda: res.__setitem__("frames_before_quit", frames()))]
+elif CASE == "resume2":
+    S += [wait(2.0), call(lambda: res.__setitem__("recording_on_open", eng().recording))]
+    S += grab(-40, 0) + [wait(0.8)]
+    S += [call(lambda: res.__setitem__("frames_after_resume", frames()))]
+
+
+def evaluate():
+    if CASE == "model":
+        check("blend not dirty after record/pause", res["dirty0"] is False and res["dirty_after_toggle"] is False)
+        check("scene unchanged by record/pause", res["sig0"] == res["sig_after_toggle"])
+        on = res["frames_on"]
+        check("ON: baseline + 3 actions + undo + redo", [k for _, k, _ in on] ==
+              ["baseline", "action", "action", "action", "undo", "redo"], [k for _, k, _ in on])
+        off = res["frames_off"][len(on):]
+        check("OFF: undo/redo add no frames; new action discards", [(k, s) for _, k, s in off] ==
+              [("action", "live"), ("action", "discarded"), ("action", "live")], off)
+        check("view change adds a view frame", res["frames_view"][-1][1] == "view", res["frames_view"][-1])
+        check("idle adds no frames", res["n_before_idle"] == res["n_after_idle"])
+        ex = res["export_it_model.mp4"]
+        live = sum(1 for f in res["frames_view"] if f[2] == "live")
+        n, size = video_frames(ex["target"]) if ex["exists"] else (0, None)
+        check("export written, no partial left", ex["exists"] and not ex["partial_left"], ex)
+        check("video frames = live + 2 s hold", n == live + 60, {"video": n, "live": live, "size": size})
+    elif CASE == "sculpt":
+        fr = res["frames_sculpt"]
+        check("one frame per stroke incl. resting pen", [k for _, k, _ in fr] == ["baseline"] + ["action"] * 7,
+              [k for _, k, _ in fr])
+        ex = res["export_it_sculpt.mp4"]
+        n, size = video_frames(ex["target"]) if ex["exists"] else (0, None)
+        check("sculpt export", ex["exists"] and n == len(fr) + 60, {"video": n, "size": size, **ex})
+    elif CASE == "toggle":
+        check("Record via F3 search started recording", res["recording_after_f3"])
+        check("no undo step added by the panel operator", res["undo_before"] == res["undo_after"],
+              [res["undo_before"], res["undo_after"]])
+        check("file not dirty", not res["dirty0"] and not res["dirty_after"])
+    elif CASE == "resume1":
+        check("frames before quit", len(res["frames_before_quit"]) == 3, res["frames_before_quit"])
+    elif CASE == "resume2":
+        check("recording resumed on open", res["recording_on_open"])
+        fr = res["frames_after_resume"]
+        check("old frames kept, new baseline + action appended",
+              len(fr) == 5 and fr[3][1] == "baseline" and fr[4][1] == "action", fr)
+
+
+def done():
+    try:
+        evaluate()
+    except Exception:
+        res["errors"].append(traceback.format_exc())
+        print("IT ERROR", traceback.format_exc(), flush=True)
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "w") as f:
+        json.dump(res, f, indent=1, default=str)
+    ok = all(c["ok"] for c in res["checks"].values()) and not res["errors"]
+    print("IT RESULT", "OK" if ok else "FAILED", flush=True)
+    if CASE == "resume1":
+        bpy.ops.wm.quit_blender()                 # exit_pre keeps the recording flag
+        return
+    try:
+        bpy.ops.preferences.addon_disable(module=MOD)
+    finally:
+        bpy.ops.wm.quit_blender()
+
+
+def begin():
+    try:
+        Runner(S, done).start()
+    except Exception:
+        print("IT ERROR", traceback.format_exc(), flush=True)
+        bpy.ops.wm.quit_blender()
+
+
+bpy.app.timers.register(begin, first_interval=2.0)

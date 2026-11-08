@@ -116,12 +116,13 @@ class Worker:
         record_undo = p["record_undo"]
         kind = p.get("kind_hint", "action")
         step = None
-        nu, nr = p.get("undo", 0), p.get("redo", 0)
+        cu, cr = p.get("undo"), p.get("redo")          # None = unknown (baseline, resume)
+        nu, nr = cu or 0, cr or 0
         undo_like = "undo" if nu >= nr else "redo"
         if p.get("stack") is not None:
             addrs, active = p["stack"]
             prev_ids = set(self.tracker.ids)
-            upd = self.tracker.update(addrs, active, nu, nr)
+            upd = self.tracker.update(addrs, active, cu, cr)
             s.apply_stack(self.tracker, upd.removed, record_undo)
             step = self.tracker.active_id()
             if kind == "action" and (nu or nr):

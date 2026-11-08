@@ -1,0 +1,18 @@
+schema_version = "1.0.0"
+
+id = "blender_timelapse"
+version = "0.1.0"
+name = "Blender Timelapse"
+tagline = "Procreate-style timelapse of modeling and sculpting"
+maintainer = "Nastasja Zhdanova"
+type = "add-on"
+
+# Verified on 5.1.2 only (Phase 0). Lower after testing 4.5 LTS.
+blender_version_min = "5.1.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+# Window capture is Windows-only in this version.
+platforms = ["windows-x64"]
+
+[permissions]
+files = "Write session data and exported videos to the folders you choose"
