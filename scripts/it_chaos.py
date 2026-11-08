@@ -48,6 +48,7 @@ def setup(root=ROOT):
         p().storage_folder = root
         p().record_undo = False
         p().ffmpeg_path = "D:/Tools/ffmpeg/bin/ffmpeg.exe"
+        p().diagnostics = os.environ.get("DIAG") == "1"
         win, area, reg = view3d()
         area.spaces.active.region_3d.view_distance = 12.0
     return f

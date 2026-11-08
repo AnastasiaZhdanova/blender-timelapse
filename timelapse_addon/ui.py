@@ -62,6 +62,9 @@ class TIMELAPSE_AP_prefs(bpy.types.AddonPreferences):
     view_sample_hz: IntProperty(name="View motion samples per second", default=15, min=0, max=30,
                                 description="Frames per second captured while orbiting/zooming/panning. "
                                             "0 = only the settled view")
+    diagnostics: BoolProperty(name="Diagnostics logging", default=False,
+                              description="While recording, write performance and resource counters "
+                                          "to the log every 10 s (for troubleshooting)")
     record_undo: BoolProperty(name="Record undo actions", default=True)
     record_full_window: BoolProperty(name="Record entire Blender interface", default=False)
 
@@ -87,6 +90,7 @@ class TIMELAPSE_AP_prefs(bpy.types.AddonPreferences):
         row.prop(self, "view_sample_hz")
         col.prop(self, "ffmpeg_path")
         col.prop(self, "use_gpu_encoder")
+        col.prop(self, "diagnostics")
         col.separator()
         col.operator(TIMELAPSE_OT_delete_session.bl_idname, icon='TRASH')
         box = col.box()

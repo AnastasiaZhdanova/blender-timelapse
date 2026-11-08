@@ -21,6 +21,35 @@ MOD = "bl_ext.user_default.blender_timelapse"
 OUT = f"D:/TimelapseSpike/it/result_{CASE}.json"
 res = {"case": CASE, "checks": {}, "errors": []}
 
+# ---- no-C: verification: Python audit hook records every write/rename/delete/subprocess -------
+WRITES = []
+if os.environ.get("AUDIT_WRITES") == "1":
+    _W = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+
+    def _audit(event, args):
+        try:
+            if event == "open":
+                path, mode, flags = args
+                if not isinstance(path, (str, bytes)):
+                    return
+                w = (isinstance(mode, str) and any(c in mode for c in "wax+")) or \
+                    (isinstance(flags, int) and flags & _W)
+                if w:
+                    WRITES.append(("open", os.fsdecode(path)))
+            elif event in ("os.remove", "os.rename", "os.replace", "os.mkdir", "os.truncate", "shutil.rmtree",
+                           "os.rmdir", "shutil.move"):
+                WRITES.append((event, os.fsdecode(args[0]) if args and isinstance(args[0], (str, bytes)) else str(args)[:200]))
+            elif event == "subprocess.Popen":
+                exe, argv, cwd, env = args
+                tmp = (env or {}).get("TEMP") if isinstance(env, dict) else None
+                cmdline = argv if isinstance(argv, str) else " ".join(map(str, argv or []))
+                WRITES.append(("popen", f"TEMP={tmp} cwd={cwd} cmd={cmdline[:160]}"))
+            if len(WRITES) > 20000:
+                del WRITES[:10000]
+        except Exception:
+            pass
+    sys.addaudithook(_audit)
+
 
 def check(name, cond, detail=None):
     res["checks"][name] = {"ok": bool(cond), "detail": detail}
@@ -351,9 +380,28 @@ def evaluate():
               len(fr) == 5 and fr[3][1] == "baseline" and fr[4][1] == "action", fr)
 
 
+def audit_report():
+    if os.environ.get("AUDIT_WRITES") != "1":
+        return
+    sysdrive = (os.environ.get("SystemDrive") or "C:").upper()
+    on_c = [w for w in WRITES if w[0] != "popen" and os.path.abspath(w[1]).upper().startswith(sysdrive)]
+    popens = [w[1] for w in WRITES if w[0] == "popen"]
+    by_root = {}
+    for w in WRITES:
+        if w[0] != "popen":
+            r = os.path.abspath(w[1]).split(os.sep)[:3]
+            by_root[os.sep.join(r)] = by_root.get(os.sep.join(r), 0) + 1
+    res["audit"] = {"writes": len(WRITES), "by_root": by_root, "on_system_drive": on_c[:50], "subprocesses": popens}
+    check("no Python-level writes on the system drive", not on_c, on_c[:10])
+    ours = [p for p in popens if "ffprobe" not in p]          # ffprobe = this test's own checks
+    bad = [p for p in ours if not p.startswith("TEMP=D:")]
+    check("every add-on subprocess gets TEMP on the storage drive", ours and not bad, ours)
+
+
 def done():
     try:
         evaluate()
+        audit_report()
     except Exception:
         res["errors"].append(traceback.format_exc())
         print("IT ERROR", traceback.format_exc(), flush=True)

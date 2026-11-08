@@ -7,6 +7,7 @@ recording; it reads a few floats.
 Capture (D3): GDI copy of the Blender window; viewport mode crops to the 3D view's free rectangle.
 Undo (D4): the undo stack is read at every settle and sent with the frame to the worker.
 """
+import collections
 import os
 import time
 
@@ -58,6 +59,8 @@ class Engine:
         self.cb_redo = self.guard.wrap("redo", self._on_redo)
         self.cb_settle = self.guard.wrap("settle", self._settle_tick)
         self.cb_view = self.guard.wrap("view", self._view_tick)
+        self.cb_diag = self.guard.wrap("diag", self._diag_tick)
+        self._cap_ms = collections.deque(maxlen=200)   # main-thread capture cost, ms
 
     # ------------------------------------------------------------------------------------------
     # storage / session
@@ -133,6 +136,8 @@ class Engine:
         self.worker.call(lambda s: s.set_meta(recording=True))
         if not bpy.app.timers.is_registered(self.cb_view):
             bpy.app.timers.register(self.cb_view, first_interval=0.25)
+        if p and p.diagnostics and not bpy.app.timers.is_registered(self.cb_diag):
+            bpy.app.timers.register(self.cb_diag, first_interval=10.0)
         self.view_sig = None
         self._capture(kind="baseline", undo=0, redo=0, counts_known=False)
         self._update_status()
@@ -142,7 +147,7 @@ class Engine:
         if not self.recording:
             return
         self.recording = False
-        for t in (self.cb_view, self.cb_settle):
+        for t in (self.cb_view, self.cb_settle, self.cb_diag):
             if bpy.app.timers.is_registered(t):
                 bpy.app.timers.unregister(t)
         self.timer_armed = False
@@ -368,6 +373,7 @@ class Engine:
             return
         if not self._can_record():
             return
+        t_cap = time.perf_counter()
         p = self.prefs()
         record_undo = p.record_undo if p else True
         full = p.record_full_window if p else False
@@ -411,6 +417,7 @@ class Engine:
         except Exception as e:
             self.log("capture.error", error=repr(e))
             self._release_grabber()
+        self._cap_ms.append((time.perf_counter() - t_cap) * 1000)
         self.worker.submit_settle({"pixels": pixels, "crop": None, "stack": stack, "reuse_stack": motion,
                                    "undo": undo if counts_known else None,
                                    "redo": redo if counts_known else None,
@@ -418,6 +425,21 @@ class Engine:
         self._update_status()
 
     _last_hwnd = None
+
+    def _diag_tick(self):
+        """Diagnostics preference only: one log line every 10 s while recording. No pixels."""
+        if not self.recording:
+            return None
+        from . import diag
+        ms = sorted(self._cap_ms) or [0.0]
+        ours = sum(1 for n in ("depsgraph_update_post", "undo_post", "redo_post")
+                   for f in getattr(bpy.app.handlers, n) if getattr(f, "__name__", "").startswith("timelapse_"))
+        w = self.worker
+        self.log("diag", frames=self.status.live_frames, dropped=self.status.dropped, errors=self.status.errors,
+                 queue=(w.q.qsize() + w.q2.qsize()) if w else None,
+                 capture_ms_p50=round(ms[len(ms) // 2], 2), capture_ms_p95=round(ms[int(len(ms) * .95)], 2),
+                 handlers=ours, **diag.process_stats())
+        return 10.0
 
     def _can_record(self):
         """Stops recording (with a clear status) before the drive fills up or when storing keeps
