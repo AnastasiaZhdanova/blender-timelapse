@@ -129,6 +129,54 @@ elif CASE == "unicode":
         return ("repeat", 0.3) if j is not None and j.state in ("pending", "running") else None
     S += [stash("session_dir", lambda: eng().session_dir()), stash("frames_u", frames), call(start_exp), poll,
           wait(0.5), stash("exists", lambda: os.path.exists(res["target"])), stash("status", lambda: eng().status_text())]
+elif CASE == "storage":
+    from it_driver import text
+    SYS_ROOT = "D:/TimelapseSpike/it_sys_root"
+
+    def stor():
+        return sys.modules[MOD + ".core.storage"]
+
+    def no_folder():
+        bpy.context.preferences.view.show_developer_ui = True
+        bpy.ops.preferences.addon_enable(module=MOD)
+        p().storage_folder = ""
+        p().record_undo = True
+
+    def browser():
+        for win in bpy.context.window_manager.windows:
+            for area in win.screen.areas:
+                if area.type == 'FILE_BROWSER':
+                    d = area.spaces.active.params.directory
+                    return d.decode() if isinstance(d, bytes) else d
+        return None
+
+    def pretend_d_is_system():                 # test only: no real writes to C:
+        stor().system_drive = lambda: "D:\\"
+
+    def choose(path):
+        def f():
+            bpy.ops.timelapse.choose_storage('EXEC_DEFAULT', directory=path, start_after=True)
+        return f
+    S += [call(no_folder), wait(1.0), move(0, 0), stash("status0", lambda: eng().status_text())]
+    S += key('F3') + [wait(0.6)] + text("record / pause") + [wait(0.6)] + key('RET') + [wait(1.5)]
+    def esc_in_browser_window():
+        # the picker is a separate window: send Esc there, not to the main window
+        for win in bpy.context.window_manager.windows:
+            if any(a.type == 'FILE_BROWSER' for a in win.screen.areas):
+                x, y = win.width // 2, win.height // 2
+                win.event_simulate('MOUSEMOVE', 'NOTHING', x=x, y=y)
+                win.event_simulate('ESC', 'PRESS', x=x, y=y)
+                win.event_simulate('ESC', 'RELEASE', x=x, y=y)
+    S += [stash("picker_dir", browser), call(esc_in_browser_window), wait(1.0),
+          stash("picker_closed", lambda: browser() is None)]
+    S += [stash("recording_after_cancel", lambda: eng().recording), stash("folder_after_cancel", lambda: p().storage_folder)]
+    S += [call(pretend_d_is_system), call(choose(SYS_ROOT + "/")), wait(1.0)]
+    S += [stash("recording_before_confirm", lambda: eng().recording)] + key('RET') + [wait(1.5)]
+    S += [stash("recording_after_confirm", lambda: eng().recording), stash("folder", lambda: p().storage_folder),
+          stash("status_sys", lambda: eng().status_text())]
+    S += [call(lambda: setattr(emod(), "SYSTEM_PAUSE_FREE_BYTES", 1 << 60)),
+          call(lambda: setattr(eng(), "_space_checked", -1e9)), stash("n_pre", lambda: len(frames())), stash("modal_ops", lambda: [o.bl_idname for w in bpy.context.window_manager.windows for o in w.modal_operators]), move(0, 0)] + grab(30, 0) + [wait(1.2), stash("n_post", lambda: len(frames()))]
+    S += [stash("recording_low", lambda: eng().recording), stash("status_low", lambda: eng().status_text())]
 elif CASE == "export_rec":
     S += [call(setup()), wait(1.0), move(0, 0), call(lambda: eng().start()), wait(0.8)]
     for dx in (20, -20, 20):
@@ -185,6 +233,20 @@ def evaluate():
               [f[1] for f in res["frames_u"]] == ["baseline", "action", "action"], res["frames_u"])
         check("session folder under the non-ASCII root", "ünïcødé Тест" in res["session_dir"], res["session_dir"])
         check("exports to a non-ASCII file name", res["exists"] and res["status"].startswith("Saved"), res["status"])
+    elif CASE == "storage":
+        check("no folder yet: status asks to press Record", res["status0"] == "Press Record to choose a storage folder",
+              res["status0"])
+        check("first Record opens the folder picker on a non-system drive",
+              bool(res["picker_dir"]) and res["picker_dir"].upper().startswith("D:"), res["picker_dir"])
+        check("cancelling the picker records nothing", not res["recording_after_cancel"] and
+              res["folder_after_cancel"] == "", [res["recording_after_cancel"], res["folder_after_cancel"]])
+        check("system-drive folder needs confirmation", not res["recording_before_confirm"])
+        check("after confirming: folder saved and recording", res["recording_after_confirm"] and
+              os.path.normcase(os.path.normpath(res["folder"])) == os.path.normcase(os.path.normpath(SYS_ROOT)),
+              [res["recording_after_confirm"], res["folder"]])
+        check("status shows the system-drive notice", "system drive" in res["status_sys"], res["status_sys"])
+        check("stricter limit on the system drive pauses recording",
+              not res["recording_low"] and "System drive almost full" in res["status_low"], res["status_low"])
     elif CASE == "export_rec":
         check("export while recording finished", res["status"].startswith("Saved"), res["status"])
         check("recording continued during export", res["recording"] and res["n_total"] > res["snapshot_live"], res)

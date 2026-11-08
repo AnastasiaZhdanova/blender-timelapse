@@ -72,6 +72,32 @@ def default_root(folder="Timelapse"):
     return None
 
 
+def suggested_folder(folder="Timelapse"):
+    """What the folder picker suggests (D29): D:\\Timelapse or the largest non-system fixed drive;
+    only if none exists, a folder in the user's home on the system drive."""
+    return default_root(folder) or os.path.join(os.path.expanduser("~"), folder)
+
+
+def picker_start(suggestion):
+    """The folder the picker opens in: the suggestion if it exists, else its nearest existing parent."""
+    p = os.path.abspath(suggestion)
+    while p and not os.path.isdir(p):
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    return p
+
+
+def resolve_choice(path, folder="Timelapse"):
+    """A bare drive root (e.g. D:\\) becomes D:\\Timelapse so data never lands loose in a root."""
+    p = os.path.abspath(path)
+    drive, rest = os.path.splitdrive(p)
+    if rest in ("", "\\", "/"):
+        return os.path.join(drive + os.sep, folder)
+    return p
+
+
 def validate_root(path, allow_system=False):
     """Returns a normalized root or raises StorageError with a user-facing message."""
     if not path:

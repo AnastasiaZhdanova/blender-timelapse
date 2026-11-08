@@ -6,10 +6,14 @@ Step-by-step checks that need a live Blender. Add one per feature.
    (or use the zip in `dist/`).
 2. Blender 5.1 > Edit > Preferences > Get Extensions > drop-down (top right) > Install from Disk >
    `dist/blender_timelapse-0.1.0.zip`.
-3. In the add-on's preferences, check "Session data:" shows a folder on D:.
+3. Leave "Storage folder" empty in the add-on's preferences.
 
 ## M1 Record, undo, export (5 minutes)
-1. Open a saved .blend. 3D Viewport > N > tab "Timelapse" > Record. Status: `Recording · 1 frames`.
+1. Open a saved .blend. 3D Viewport > N > tab "Timelapse". Status: `Press Record to choose a storage
+   folder`. Press Record: a folder picker opens on D:. Choose a folder (or D:\ itself, which
+   becomes D:\Timelapse). Recording starts: `Recording · 1 frames`.
+   Optional: in Preferences press "Choose..." and pick a folder on C:; a warning asks to confirm,
+   and the Preferences show a system-drive warning.
 2. Do 5 actions (move, extrude, sculpt strokes). The count goes up by one after each, never mid-drag.
 3. Turn off "Record undo actions", Ctrl+Z twice, Ctrl+Shift+Z once, then one new action.
 4. Orbit the view and let go; one more frame appears after the view stops.

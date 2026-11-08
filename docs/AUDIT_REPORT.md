@@ -30,7 +30,7 @@ frame (2.3 MB per 5,000); disk ~30 KB per action frame, ~510 KB per view-motion 
 | A11 | Low | export | Static review: if a GPU encoder passes the test encode but fails mid-export, the export fails (no automatic software retry) | - | - | Accepted (detection test-encodes first; user can untick the preference) |
 | A12 | Medium | engine | Static review: `shutdown()` joins worker threads on the main thread (up to 5 s each) at file load / quit / disable | - | cycle, reload, resume tests: shutdown observed well under 1 s | Accepted (bounded; normal case fast) |
 | A13 | Info | undo | D4 relies on `WindowManager.print_undo_steps` | Fallback to pinned frames + status "undo removal off" when the reader fails | chaos `drive` showed the fallback when the tmp folder vanished | Monitor on every Blender upgrade |
-| A14 | Info | storage | No non-system drive -> recording refused | - | `test_default_root_not_on_system_drive` | **Owner decision needed** (memory-only mode vs allow C: vs refuse) |
+| A14 | Info | storage | No non-system drive -> recording refused | User chooses the folder on first Record; system drive allowed after a confirmation, stricter free-space limits (D29) | chaos `storage` (7 checks), storage unit tests | Fixed |
 
 ## Tests run in Phase 3 (all passing)
 - Unit: **68 passed** (new: fault injection for disk full and drive removal, ffmpeg killed

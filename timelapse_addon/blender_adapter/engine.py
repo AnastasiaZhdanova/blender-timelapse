@@ -26,6 +26,8 @@ LONG_MODAL_S = 10.0      # modal operators running longer than this are treated 
 VIEW_STABLE_S = 0.3      # view unchanged this long -> leave motion sampling
 PAUSE_FREE_BYTES = 512 * 1024 ** 2      # stop recording below this much free space
 WARN_FREE_BYTES = 2 * 1024 ** 3         # status warning below this
+SYSTEM_PAUSE_FREE_BYTES = 5 * 1024 ** 3     # on the system drive: keep room for Windows (D29)
+SYSTEM_WARN_FREE_BYTES = 10 * 1024 ** 3
 NAV_OPS = {"VIEW3D_OT_rotate", "VIEW3D_OT_zoom", "VIEW3D_OT_move", "VIEW3D_OT_dolly", "VIEW3D_OT_walk",
            "VIEW3D_OT_fly", "VIEW3D_OT_view_roll", "VIEW3D_OT_zoom_border", "VIEW3D_OT_ndof_orbit",
            "VIEW3D_OT_ndof_orbit_zoom", "VIEW3D_OT_ndof_pan", "VIEW3D_OT_ndof_all"}
@@ -66,11 +68,16 @@ class Engine:
     # storage / session
     # ------------------------------------------------------------------------------------------
     def _root(self):
+        """The folder the user chose (decision D29). Never a silent default: Record asks first.
+        A folder on the system drive is allowed because the user chose it (with a warning)."""
         p = self.prefs()
-        root = (p.storage_folder if p and p.storage_folder else "") or storage.default_root()
-        if root is None:
-            raise storage.StorageError("No non-system drive found for session data")
-        return storage.validate_root(bpy.path.abspath(root))
+        root = p.storage_folder if p else ""
+        if not root:
+            raise storage.StorageError("Choose a storage folder first (press Record)")
+        return storage.validate_root(bpy.path.abspath(root), allow_system=True)
+
+    def on_system_drive(self):
+        return bool(self.root) and storage.is_system_drive(self.root)
 
     def tmp_dir(self):
         return os.path.join(self.root, "tmp")
@@ -141,7 +148,9 @@ class Engine:
         self.view_sig = None
         self._capture(kind="baseline", undo=0, redo=0, counts_known=False)
         self._update_status()
-        self.log("recording.start", key=self.session_key)
+        if self.on_system_drive():
+            self.notify(f"Recording to the system drive ({storage.system_drive().rstrip(chr(92))})")
+        self.log("recording.start", key=self.session_key, system_drive=self.on_system_drive())
 
     def pause(self, persist=True):
         if not self.recording:
@@ -456,8 +465,10 @@ class Engine:
             except OSError as e:
                 self._alert(f"Recording paused: storage folder unavailable ({e.__class__.__name__})")
                 return False
-        if self._free < PAUSE_FREE_BYTES:
-            self._alert("Storage full: recording paused")
+        limit = SYSTEM_PAUSE_FREE_BYTES if self.on_system_drive() else PAUSE_FREE_BYTES
+        if self._free < limit:
+            self._alert("Storage full: recording paused" if limit == PAUSE_FREE_BYTES
+                        else "System drive almost full: recording paused")
             return False
         return True
 
@@ -494,6 +505,10 @@ class Engine:
         if self._notice and time.monotonic() < self._notice[1]:
             self.status.text = self._notice[0]     # e.g. "Saved: name.mp4", shown for a few seconds
             return
+        p = self.prefs()
+        if not self.recording and p is not None and not p.storage_folder:
+            self.status.text = "Press Record to choose a storage folder"
+            return
         base = "Recording" if self.recording else "Paused"
         extra = "" if self.undo_ok or not self.recording else " · undo removal off"
         self.status.text = f"{base} · {n:,} frames{extra}"
@@ -501,7 +516,8 @@ class Engine:
         if self.root and now - self._free_checked > 30.0:
             self._free_checked = now
             try:
-                self._low_space = storage.free_bytes(self.root) < WARN_FREE_BYTES
+                warn = SYSTEM_WARN_FREE_BYTES if self.on_system_drive() else WARN_FREE_BYTES
+                self._low_space = storage.free_bytes(self.root) < warn
             except OSError:
                 self._low_space = False
         if self._low_space:

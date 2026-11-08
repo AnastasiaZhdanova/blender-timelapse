@@ -226,3 +226,16 @@ no pixels.
 Python audit hook (all Python-level writes, renames, deletes and subprocess launches with their
 TEMP/cwd) plus a before/after listing of the C: temp and Blender config folders. Process Monitor
 needs admin and stays a manual check for the owner.
+
+## D29 - The user chooses the storage folder; the system drive is allowed with a warning (Decided by the owner, 2026-11-08)
+- The first Record (no storage folder set) opens a folder picker instead of using a silent
+  default. It opens at `D:\Timelapse` (or its nearest existing parent; else the largest fixed
+  non-system drive; only if none exists, the user's home folder). Picking a bare drive root
+  stores `<drive>\Timelapse`. The choice is saved in Add-on Preferences ("Choose..." changes it).
+- A folder on the system drive is allowed after a confirmation that explains the risk; the
+  Preferences show a warning box and recording shows "Recording to the system drive (C:)".
+- On the system drive recording warns below 10 GB free and pauses below 5 GB (elsewhere 2 GB
+  / 512 MB), so the timelapse cannot starve Windows.
+- The add-on itself never picks the system drive. This amends CLAUDE.md requirement 7
+  ("nothing on the system drive") for folders the user explicitly chooses.
+- Replaces the open question A14 (memory-only mode is not needed).

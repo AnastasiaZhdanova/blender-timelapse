@@ -44,8 +44,8 @@ class TIMELAPSE_AP_prefs(bpy.types.AddonPreferences):
     bl_idname = ADDON_ID
 
     storage_folder: StringProperty(name="Storage folder", subtype='DIR_PATH', default="",
-                                   description="Where session data lives. Empty = D:\\Timelapse "
-                                               "(or the fixed non-system drive with most free space)")
+                                   description="Where session data lives. You are asked on the first Record. "
+                                               "A folder on the system drive is allowed, with a warning")
     resolution: EnumProperty(name="Resolution", default="1080p",
                              items=[("1080p", "1080p", ""), ("1440p", "1440p", ""), ("4k", "4K", "")])
     quality: EnumProperty(name="Quality", default="good",
@@ -70,13 +70,19 @@ class TIMELAPSE_AP_prefs(bpy.types.AddonPreferences):
 
     def draw(self, context):
         col = self.layout.column()
-        col.prop(self, "storage_folder")
+        row = col.row()
+        row.prop(self, "storage_folder")
+        row.operator(TIMELAPSE_OT_choose_storage.bl_idname, text="Choose...", icon='FILE_FOLDER')
         eng = engine()
         try:
             root = eng._root()
             col.label(text=f"Session data: {root}", icon='FILE_FOLDER')
+            if storage.is_system_drive(root):
+                box = col.box()
+                box.label(text="This folder is on the system drive.", icon='ERROR')
+                box.label(text="Timelapse data can take several GB; recording pauses below 5 GB free.")
         except storage.StorageError as e:
-            col.label(text=str(e), icon='ERROR')
+            col.label(text=str(e), icon='INFO')
         row = col.row()
         row.prop(self, "resolution")
         row.prop(self, "quality")
@@ -106,6 +112,14 @@ class TIMELAPSE_OT_toggle_record(bpy.types.Operator):
     bl_description = "Start or pause recording the timelapse"
     bl_options = set()
 
+    def invoke(self, context, event):
+        p = prefs()
+        if not engine().recording and p is not None and not p.storage_folder:
+            # First Record: ask where session data should live (D29), then start
+            bpy.ops.timelapse.choose_storage('INVOKE_DEFAULT', start_after=True)
+            return {'FINISHED'}
+        return self.execute(context)
+
     def execute(self, context):
         eng = engine()
         try:
@@ -118,6 +132,76 @@ class TIMELAPSE_OT_toggle_record(bpy.types.Operator):
             eng.log("record.error", error=repr(e))
             self.report({'WARNING'}, str(e)[:200])
         _redraw_panels()
+        return {'FINISHED'}
+
+
+def apply_storage_choice(path, start_after):
+    """Save the chosen storage folder and optionally start recording (D29)."""
+    eng = engine()
+    root = storage.validate_root(path, allow_system=True)
+    p = prefs()
+    p.storage_folder = root
+    eng.log("storage.chosen", path=root, system_drive=storage.is_system_drive(root))
+    if start_after:
+        eng.start()
+    _redraw_panels()
+
+
+class TIMELAPSE_OT_choose_storage(bpy.types.Operator):
+    bl_idname = "timelapse.choose_storage"
+    bl_label = "Use this folder for timelapse data"
+    bl_description = "Choose the folder where timelapse session data is stored"
+    bl_options = set()
+    directory: StringProperty(subtype='DIR_PATH')
+    filter_folder: BoolProperty(default=True, options={'HIDDEN'})
+    start_after: BoolProperty(default=False, options={'HIDDEN'})
+
+    def invoke(self, context, event):
+        p = prefs()
+        current = p.storage_folder if p and p.storage_folder else storage.suggested_folder()
+        self.directory = storage.picker_start(current) + os.sep
+        context.window_manager.fileselect_add(self)
+        return {'RUNNING_MODAL'}
+
+    def execute(self, context):
+        path = storage.resolve_choice(bpy.path.abspath(self.directory))
+        try:
+            if storage.is_system_drive(path):
+                bpy.ops.timelapse.confirm_storage('INVOKE_DEFAULT', path=path, start_after=self.start_after)
+            else:
+                apply_storage_choice(path, self.start_after)
+        except Exception as e:
+            engine().notify(str(e)[:120], seconds=30)
+            self.report({'WARNING'}, str(e)[:200])
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class TIMELAPSE_OT_confirm_storage(bpy.types.Operator):
+    bl_idname = "timelapse.confirm_storage"
+    bl_label = "Use the system drive?"
+    bl_description = "Confirm storing timelapse data on the system drive"
+    bl_options = {'INTERNAL'}
+    path: StringProperty()
+    start_after: BoolProperty(default=False)
+
+    def invoke(self, context, event):
+        drive = storage.system_drive().rstrip("\\")
+        message = (f"{self.path} is on the system drive ({drive}). Timelapse data can take several GB. "
+                   f"Recording pauses when less than 5 GB is free.")
+        try:
+            return context.window_manager.invoke_confirm(self, event, title=self.bl_label, message=message,
+                                                         confirm_text="Use this folder", icon='WARNING')
+        except TypeError:                                   # older signature without title/message
+            return context.window_manager.invoke_confirm(self, event)
+
+    def execute(self, context):
+        try:
+            apply_storage_choice(self.path, self.start_after)
+        except Exception as e:
+            engine().notify(str(e)[:120], seconds=30)
+            self.report({'WARNING'}, str(e)[:200])
+            return {'CANCELLED'}
         return {'FINISHED'}
 
 
@@ -298,5 +382,6 @@ class TIMELAPSE_PT_panel(bpy.types.Panel):
         col.label(text=eng.status_text())
 
 
-CLASSES = (TIMELAPSE_AP_prefs, TIMELAPSE_OT_toggle_record, TIMELAPSE_OT_toggle_pref, TIMELAPSE_OT_export,
+CLASSES = (TIMELAPSE_AP_prefs, TIMELAPSE_OT_toggle_record, TIMELAPSE_OT_choose_storage, TIMELAPSE_OT_confirm_storage,
+           TIMELAPSE_OT_toggle_pref, TIMELAPSE_OT_export,
            TIMELAPSE_OT_delete_session, TIMELAPSE_PT_panel)
