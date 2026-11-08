@@ -1,0 +1,12 @@
+schema_version = "1.0.0"
+id = "tl_probe"
+version = "0.0.1"
+name = "Timelapse spike probe"
+tagline = "Phase 0 resource probe, not for use"
+maintainer = "Blender Timelapse spike"
+type = "add-on"
+blender_version_min = "4.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Write spike logs to the storage folder"

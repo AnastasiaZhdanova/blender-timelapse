@@ -8,7 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import probe, wincap
 from pngio import write_png
 
-OUT = "D:/TimelapseSpike/frames/manual/"
+FULL = os.environ.get("SPIKE_FULL") == "1"
+OUT = os.environ.get("SPIKE_OUT", "D:/TimelapseSpike/frames/manual/")
 os.makedirs(OUT, exist_ok=True)
 SETTLE = 0.3
 eng = {"armed": False, "last": 0.0, "nu": 0, "nr": 0, "n": 0, "view": None, "q": queue.Queue(maxsize=8),
@@ -35,6 +36,8 @@ def target():
 
 
 def enqueue(name, arr):
+    if os.environ.get("SPIKE_NOSAVE") == "1":
+        return
     try:
         eng["q"].put_nowait((OUT + name, arr))
     except queue.Full:
@@ -58,6 +61,13 @@ def capture(tag):
         eng["g"] = wincap.Grabber(hwnd, cw, ch)
         eng["gsize"] = (cw, ch)
     eng["g"].grab("bitblt_client")
+    if FULL:
+        g = eng["g"].arr.copy()          # BGRA, full res; channel swap happens in the writer
+        g[:, :, 3] = 255                 # GDI leaves alpha at 0
+        gdi_ms = (time.perf_counter() - t0) * 1000
+        enqueue(f"{n:05d}_{tag}_full.png", g[::-1][:, :, [2, 1, 0, 3]])
+        probe.log("cap", n=n, tag=tag, gdi_ms=round(gdi_ms, 2), size=[cw, ch], mode=probe.mode())
+        return
     g = eng["g"].arr[::2, ::2, [2, 1, 0, 3]].copy()
     g[:, :, 3] = 255
     gdi_ms = (time.perf_counter() - t0) * 1000
@@ -178,5 +188,17 @@ def on_exit():
     probe.stop()
 
 
-bpy.app.handlers.exit_pre.append(lambda *_: on_exit())
-bpy.app.timers.register(begin, first_interval=2.0)
+def stop():
+    """Unregister everything (used by the automated session)."""
+    for lst, fn in ((bpy.app.handlers.depsgraph_update_post, on_dg), (bpy.app.handlers.undo_post, on_undo),
+                    (bpy.app.handlers.redo_post, on_redo)):
+        if fn in lst:
+            lst.remove(fn)
+    if bpy.app.timers.is_registered(view_poll):
+        bpy.app.timers.unregister(view_poll)
+    on_exit()
+
+
+if __name__ == "__main__":
+    bpy.app.handlers.exit_pre.append(lambda *_: on_exit())
+    bpy.app.timers.register(begin, first_interval=2.0)
