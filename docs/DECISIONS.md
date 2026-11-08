@@ -289,3 +289,20 @@ Measured on the owner's recording (73 % orbit frames; spike/s10_storage_res.py a
 New default resolution "900p" (1600 px long edge) and `view_sample_hz` 10 (was 15). 720p stays
 available for the smallest files; 1080p and above for maximum detail. Existing sessions keep their
 recording size; export can still downscale them. Preferences a user already changed keep their value.
+
+## D35 - Default back to 1080p; keep the newer compression and 10 samples/s (Decided with the owner, 2026-11-09)
+The owner found 1.2.0's videos too soft. Scored against the original 1920 px frames (every
+export scaled back up; spike/s11_quality_middle.py, owner's recording, Blender's encoder):
+
+| Setting | Size | SSIM | PSNR |
+|---|---|---|---|
+| 1.0.0: 1920 px, MEDIUM, preset GOOD, 2 s GOP | 4.11 MB | 0.984 | 33.7 dB |
+| 1.2.0: 1600 px, LOW | 1.68 MB | 0.966 | 31.1 dB |
+| 1600 px, HIGH | 3.64 MB | 0.977 | 31.3 dB |
+| **1.3.0: 1920 px, LOW** | **2.44 MB** | 0.977 | **33.6 dB** |
+| 1920 px, MEDIUM ("High") | 3.60 MB | 0.984 | 33.7 dB |
+
+Downscaling to 1600 px, not compression, caused the softness (UI text, edges); more bitrate at
+1600 px does not recover it. Default resolution is 1080p again; "Good" compression (D33) and
+10 orbit samples per second (D34) stay. Result: about 40 % smaller than 1.0.0 at nearly the same
+sharpness. 900p remains an option for the smallest files; "High" gives 1.0.0 quality at 3.6 MB.

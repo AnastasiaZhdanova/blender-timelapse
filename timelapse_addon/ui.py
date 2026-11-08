@@ -46,12 +46,12 @@ class TIMELAPSE_AP_prefs(bpy.types.AddonPreferences):
     storage_folder: StringProperty(name="Storage folder", subtype='DIR_PATH', default="",
                                    description="Where session data lives. You are asked on the first Record. "
                                                "A folder on the system drive is allowed, with a warning")
-    resolution: EnumProperty(name="Resolution", default="900p",
+    resolution: EnumProperty(name="Resolution", default="1080p",
                              description="Recording size for new sessions and the maximum export size; "
                                          "a smaller value makes the exported video smaller",
                              items=[("720p", "720p", "Smallest files (1280 px)"),
-                                    ("900p", "900p (balanced)", "Default: sharp video, ~45 % less storage than 1080p (1600 px)"),
-                                    ("1080p", "1080p", "1920 px"), ("1440p", "1440p", "2560 px"), ("4k", "4K", "3840 px")])
+                                    ("900p", "900p", "Smaller files, softer UI text (1600 px)"),
+                                    ("1080p", "1080p (default)", "Sharp video (1920 px)"), ("1440p", "1440p", "2560 px"), ("4k", "4K", "3840 px")])
     quality: EnumProperty(name="Quality", default="good",
                           description="Video quality vs file size, applied at export",
                           items=[("small", "Small file", "Smallest file, slightly softer image"),

@@ -9,7 +9,7 @@ CODECS = ("h264", "hevc")
 @dataclass
 class SessionSettings:
     """Fixed when the session is created."""
-    resolution: str = "900p"           # D34: balanced default
+    resolution: str = "1080p"          # D35: 900p looked too soft
     quality: str = "good"
     codec: str = "h264"
     full_window: bool = False      # fixed per session: output aspect follows the capture source

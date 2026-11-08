@@ -194,6 +194,6 @@ def test_smaller_video_presets():
 
 def test_balanced_defaults():
     from timelapse_addon.core.settings import TIERS, SessionSettings, RuntimeSettings
-    assert SessionSettings().resolution == "900p" and TIERS["900p"] == 1600
-    assert SessionSettings().long_edge == 1600
+    assert SessionSettings().resolution == "1080p" and TIERS["900p"] == 1600     # D35
+    assert SessionSettings().long_edge == 1920
     assert RuntimeSettings().view_sample_hz == 10

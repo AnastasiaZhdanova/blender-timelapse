@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 - 2026-11-09
+- Sharper videos again: the default recording size is back to 1080p (900p made UI text and
+  edges soft). The smaller compression settings and 10 orbit samples per second stay, so videos
+  are still about 40 % smaller than in 1.0.0 at nearly the same sharpness.
+- 900p remains available for the smallest files; Quality "High" gives 1.0.0 quality.
+
 ## 1.2.0 - 2026-11-09
 - New default recording size "900p" (1600 px): about 45 % less disk space for recordings and
   about half the video size compared with 1.1.0, still sharp. 720p and 1080p+ remain available.
