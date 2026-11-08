@@ -121,12 +121,31 @@ JPEG comparison skipped (no ffmpeg yet). Undo-OFF design: delta base = last live
   memory" report at exit. Blender does print one for a leaked offscreen, so this confirms all 21 were freed.
 - Reload Scripts: still exactly one depsgraph handler. File load: persistent handler and timer
   survive. Final disable clean.
-- SOAK_PLACEHOLDER
+- **10-minute synthetic soak** on 1.3M faces (strokes, undo/redo, orbit; GDI capture, frames
+  not saved), with recording vs the same script without recording:
+
+  | | Recording | No recording |
+  |---|---|---|
+  | Frames | 513 | - |
+  | Private memory after 1-min warm-up (start -> end) | 1902 -> 1893 MB (-0.5 %) | 1988 -> 1970 MB (-0.9 %) |
+  | OS handles / GDI objects / Python threads | 1118 -> 1108 / 36 -> 36 / 2 -> 2 | 1114 -> 1106 / 33 -> 33 / 1 -> 1 |
+  | Python traced memory growth | +4.7 MB | +4.5 MB |
+  | Main-thread stalls > 50 ms (max) | 26 (84 ms) | 11 (97 ms) |
+
+  The Python growth is the same with and without recording: it is the spike harness's own
+  lists (stall meter, driver step list). A 20,000-call test of the engine's view poll and of
+  `region_3d.view_matrix` reads shows no retained objects. The extra stalls with recording
+  (15 more in 10 minutes, about 3 % of captures, none over 100 ms) were measured with three
+  Blender instances running at once; re-measure on a quiet machine in Phase 1.
+- **5-minute idle test** (recording on, no input): 0 frames after the baseline, 0 readbacks;
+  memory, handles, GDI objects and threads flat. The only periodic work is the 4 Hz view poll.
 
 ## Measured baselines
 - Capture (GDI, full window, main thread): 5.5 ms p50. Undo-stack read: 0.2 ms.
 - Stroke wall time on 5.2M faces with/without recording: 605 ms / 605 ms (identical).
-- Main-thread stalls > 50 ms with GDI-only recording: 1 in 120 strokes (same as without recording).
+- Main-thread stalls > 50 ms with GDI-only recording: 1 in 120 strokes in a quiet run (same as
+  without recording); in the parallel 10-minute soak, 26 vs 11 (see S8).
+- Memory: flat over 10 minutes (-0.5 %), no handle, GDI or thread growth.
 - Disk: 60-117 KB per frame at 1080p (0.3-0.6 GB per 5,000 frames).
 
 ## Not covered / limitations (honest list)
