@@ -28,7 +28,10 @@ owner, code, comments, commit messages and docs.**
 6. Export is **Full length only** (no 30-second mode) and always **asks where to save**.
    The default location is on drive D:.
 7. **Nothing the add-on creates may live on the system drive** (frames, temp files,
-   caches, logs, partial exports). See `storage-and-disk-policy`.
+   caches, logs, partial exports). See `storage-and-disk-policy`. Exception (owner decision
+   D29): the user chooses the storage folder on the first Record; if they explicitly pick a
+   folder on the system drive, it is allowed after a warning, with stricter free-space limits.
+   The add-on itself never picks the system drive.
 8. The add-on must never crash or slow down Blender, never modify the user's scene or
    data, never add undo steps, never save the user's .blend, never leak memory or GPU
    resources. A crash of the add-on can destroy the artist's unsaved work, so reliability
