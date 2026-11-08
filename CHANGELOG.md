@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 - 2026-11-09
+- Much smaller videos: better encoder settings (about 40 % smaller at the same quality; the
+  default "Good" is 40-65 % smaller than 1.0.0 on orbit-heavy recordings).
+- New quality "Small file" and new resolution "720p" for the smallest videos.
+- Quality and codec are applied when you export, and the resolution caps the export size, so an
+  existing recording can be exported smaller.
+
 ## 1.0.0 - 2026-11-08
 First release. Windows x64, Blender 5.1+.
 

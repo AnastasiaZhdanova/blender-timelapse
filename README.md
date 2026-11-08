@@ -17,7 +17,7 @@ The add-on never changes your scene, never adds undo steps, never saves your .bl
 uses the network.
 
 ## Install
-1. Download `blender_timelapse-1.0.0.zip` from the releases (or build it, see below).
+1. Download `blender_timelapse-1.1.0.zip` from the releases (or build it, see below).
 2. Blender > Edit > Preferences > Get Extensions > the drop-down at the top right >
    **Install from Disk...** > pick the zip.
 3. Optional, for faster export: install [ffmpeg](https://ffmpeg.org/download.html) and set
@@ -35,8 +35,13 @@ uses the network.
 | Export video | Asks where to save, then writes the full-length mp4. |
 | Status line | e.g. `Recording · 1,284 frames`, `Exporting 43 %`, `Saved: name.mp4` |
 
-Everything else (storage folder, resolution 1080p/1440p/4K, quality, codec, playback speed,
+Everything else (storage folder, resolution 720p/1080p/1440p/4K, quality, codec, playback speed,
 motion samples, GPU encoder, deleting a session) is in the add-on's preferences.
+
+**Smaller videos.** In the add-on's preferences choose Resolution "720p" and/or Quality
+"Small file", then export again (works for recordings you already made). Orbiting/zooming makes
+videos bigger; lower "View motion samples per second" to record less of it. Installing ffmpeg
+also gives smaller files than Blender's own encoder.
 
 **Storage.** Session data needs disk space: about 30 KB per action and about 0.5 MB per
 orbit/zoom frame at 1080p. Choose a folder on a data drive (for example `D:\Timelapse`). A folder

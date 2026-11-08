@@ -20,7 +20,7 @@ HAVE_FF = os.path.isfile(FF)
 
 def test_hw_args_quality_matched():
     a = E.hw_args("h264_nvenc", "h264", "good")
-    assert a[:2] == ["-c:v", "h264_nvenc"] and a[a.index("-cq") + 1] == "23" and "-b:v" in a
+    assert a[:2] == ["-c:v", "h264_nvenc"] and a[a.index("-cq") + 1] == "28" and "-b:v" in a
     assert E.hw_args("hevc_nvenc", "hevc", "max")[-2:] == ["-tag:v", "hvc1"]
     assert "-qp_i" in E.hw_args("h264_amf", "h264", "high")
     with raises(ValueError):
@@ -178,3 +178,15 @@ def test_blender_fallback_single_chunk(tmp_path):
     job, target, tmp = _blender_export(tmp_path, 10, chunk=600)
     assert job.state == "ok", job.error
     assert int(_probe(target)["nb_read_frames"]) == 40
+
+
+def test_smaller_video_presets():
+    from timelapse_addon.core.settings import TIERS, QUALITIES, SessionSettings
+    cmd = E.ffmpeg_cmd("ffmpeg", 1280, 720, 30, "h264", "good", "o.mp4")
+    assert cmd[cmd.index("-crf") + 1] == "26" and "animation" in cmd and cmd[cmd.index("-g") + 1] == "300"
+    small = E.ffmpeg_cmd("ffmpeg", 1280, 720, 30, "h264", "small", "o.mp4")
+    assert int(small[small.index("-crf") + 1]) > 26
+    assert TIERS["720p"] == 1280 and "small" in QUALITIES
+    assert SessionSettings(resolution="720p", quality="small").validate()
+    assert E.BLENDER_CRF["good"] == "LOW" and E.BLENDER_CRF["small"] == "VERYLOW"
+    assert E.hw_args("h264_nvenc", "h264", "small")[3] == "p5"

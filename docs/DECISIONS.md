@@ -259,3 +259,23 @@ get a stub that makes Record refuse with a message. macOS (ScreenCaptureKit, per
 Version 1.0.0 (manifest = `core.__version__`, unit-tested), session format 1, GPL-3.0-or-later
 LICENSE in the repo and the extension, `website` = GitHub repo, maintainer = the GitHub account,
 no network permission, build excludes caches and tests.
+
+# After 1.0.0 (2026-11-09)
+
+## D33 - Smaller videos: better encoder settings, "Small file" quality, 720p, settings at export time (Decided with the owner's request)
+Measured on the owner's own recording (260 frames, 73 % orbit samples, 1920x1470;
+spike/s9_video_size.py), MB per 10 s of video:
+
+| Path | 1.0.0 | 1.1.0 "Good" 1080p | "Good" 720p | "Small file" |
+|---|---|---|---|---|
+| Blender's own encoder | 5.0 | 3.1 | 1.5 | 1.8 (1080p) |
+| ffmpeg x264 | 6.1 | 2.2 | 0.9 | 0.43 (720p) |
+
+- x264: preset slow + `-tune animation` + keyframe every 10 s (same quality as before at ~40 %
+  less size); CRF small 29 / good 26 / high 22 / max 18 (HEVC 31/28/24/20).
+- Blender's encoder: preset BEST, keyframe every 10 s; CRF small VERYLOW / good LOW / high MEDIUM
+  / max HIGH.
+- New resolution 720p and quality "Small file".
+- Quality and codec now apply at export (not fixed per session); resolution sets the recording
+  size of new sessions and caps the export size (an existing session can be exported smaller).
+- Cost: x264 slow is still fast (~4 s for 320 frames at 1080p); Blender's encoder time unchanged.

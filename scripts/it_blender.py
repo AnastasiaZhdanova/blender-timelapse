@@ -93,6 +93,7 @@ def setup():
     p().storage_folder = ROOT
     p().record_undo = True
     p().record_full_window = False
+    p().resolution = os.environ.get("IT_RES", "1080p")      # export size cap (D33)
     win, area, reg = view3d()
     r = area.spaces.active.region_3d
     r.view_location = (0, 0, 0)

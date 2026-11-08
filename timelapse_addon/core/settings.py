@@ -1,8 +1,8 @@
 """Settings dataclasses (pure Python)."""
 from dataclasses import dataclass, asdict, field
 
-TIERS = {"1080p": 1920, "1440p": 2560, "4k": 3840}
-QUALITIES = ("good", "high", "max")
+TIERS = {"720p": 1280, "1080p": 1920, "1440p": 2560, "4k": 3840}
+QUALITIES = ("small", "good", "high", "max")
 CODECS = ("h264", "hevc")
 
 

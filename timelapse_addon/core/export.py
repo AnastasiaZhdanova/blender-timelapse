@@ -13,15 +13,23 @@ import sys
 import threading
 import time
 
+# Decision D33 (measured on real sessions, spike/s9_video_size.py): slow preset, x264 "animation"
+# tuning and a keyframe every 10 s cut size ~40 % at equal quality; "good" moves to CRF 26.
+_X264 = ["-preset", "slow", "-tune", "animation"]
+_X265 = ["-preset", "medium", "-tag:v", "hvc1"]
 PRESETS = {
-    ("h264", "good"): ["-c:v", "libx264", "-crf", "20", "-preset", "veryfast"],
-    ("h264", "high"): ["-c:v", "libx264", "-crf", "17", "-preset", "medium"],
-    ("h264", "max"): ["-c:v", "libx264", "-crf", "14", "-preset", "slow"],
-    ("hevc", "good"): ["-c:v", "libx265", "-crf", "24", "-preset", "veryfast", "-tag:v", "hvc1"],
-    ("hevc", "high"): ["-c:v", "libx265", "-crf", "21", "-preset", "medium", "-tag:v", "hvc1"],
-    ("hevc", "max"): ["-c:v", "libx265", "-crf", "18", "-preset", "slow", "-tag:v", "hvc1"],
+    ("h264", "small"): ["-c:v", "libx264", "-crf", "29"] + _X264,
+    ("h264", "good"): ["-c:v", "libx264", "-crf", "26"] + _X264,
+    ("h264", "high"): ["-c:v", "libx264", "-crf", "22"] + _X264,
+    ("h264", "max"): ["-c:v", "libx264", "-crf", "18"] + _X264,
+    ("hevc", "small"): ["-c:v", "libx265", "-crf", "31"] + _X265,
+    ("hevc", "good"): ["-c:v", "libx265", "-crf", "28"] + _X265,
+    ("hevc", "high"): ["-c:v", "libx265", "-crf", "24"] + _X265,
+    ("hevc", "max"): ["-c:v", "libx265", "-crf", "20"] + _X265,
 }
-BLENDER_CRF = {"good": "MEDIUM", "high": "HIGH", "max": "PERC_LOSSLESS"}
+KEYFRAME_EVERY_S = 10
+# Blender's own encoder: its CRF names (LOW = 26, VERYLOW = 29, MEDIUM = 23, HIGH = 20)
+BLENDER_CRF = {"small": "VERYLOW", "good": "LOW", "high": "MEDIUM", "max": "HIGH"}
 FALLBACK_CHUNK = 600          # frames per temporary PNG chunk in the Blender-encoder fallback
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 
@@ -57,20 +65,20 @@ def hold_frames(fps, hold_s):
 # Radeon 890M: no clear win over x264 at 1080p; HEVC at 4K is ~2.4x faster than libx265.
 HW_CANDIDATES = {"h264": ["h264_nvenc", "h264_amf", "h264_qsv"],
                  "hevc": ["hevc_nvenc", "hevc_amf", "hevc_qsv"]}
-_HW_Q = {"good": 0, "high": 1, "max": 2}
+_HW_Q = {"small": 0, "good": 1, "high": 2, "max": 3}
 
 
 def hw_args(encoder, codec, quality):
     i = _HW_Q[quality]
     tag = ["-tag:v", "hvc1"] if codec == "hevc" else []
     if encoder.endswith("_nvenc"):
-        cq = (23, 20, 17)[i] if codec == "h264" else (26, 23, 20)[i]
+        cq = (31, 28, 24, 20)[i] if codec == "h264" else (33, 30, 26, 22)[i]
         return ["-c:v", encoder, "-preset", "p5", "-rc", "vbr", "-cq", str(cq), "-b:v", "0"] + tag
     if encoder.endswith("_amf"):
-        qp = (22, 19, 16)[i] if codec == "h264" else (25, 22, 19)[i]
+        qp = (30, 27, 23, 19)[i] if codec == "h264" else (32, 29, 25, 21)[i]
         return ["-c:v", encoder, "-rc", "cqp", "-qp_i", str(qp), "-qp_p", str(qp), "-quality", "quality"] + tag
     if encoder.endswith("_qsv"):
-        return ["-c:v", encoder, "-global_quality", str((23, 20, 17)[i])] + tag
+        return ["-c:v", encoder, "-global_quality", str((31, 28, 24, 20)[i])] + tag
     raise ValueError(f"unknown hardware encoder {encoder!r}")
 
 
@@ -103,6 +111,7 @@ def ffmpeg_cmd(ffmpeg, w, h, fps, codec, quality, out_path, hw_encoder=None):
     if w % 2 or h % 2:
         raise ValueError("dimensions must be even for yuv420p")
     venc = hw_args(hw_encoder, codec, quality) if hw_encoder else PRESETS[(codec, quality)]
+    venc = venc + ["-g", str(fps * KEYFRAME_EVERY_S)]
     return ([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
              "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
              "-an"] + venc +

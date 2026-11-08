@@ -24,8 +24,8 @@ def configure_output(sc, out, w, h, fps, crf, codec, n_frames):
     r.ffmpeg.format = 'MPEG4'
     r.ffmpeg.codec = codec
     r.ffmpeg.constant_rate_factor = crf
-    r.ffmpeg.ffmpeg_preset = 'GOOD'
-    r.ffmpeg.gopsize = 2 * fps
+    r.ffmpeg.ffmpeg_preset = 'BEST'              # slower, smaller (D33)
+    r.ffmpeg.gopsize = 10 * fps                  # keyframe every 10 s
     r.use_file_extension = False
     r.filepath = out
 

@@ -47,9 +47,16 @@ class TIMELAPSE_AP_prefs(bpy.types.AddonPreferences):
                                    description="Where session data lives. You are asked on the first Record. "
                                                "A folder on the system drive is allowed, with a warning")
     resolution: EnumProperty(name="Resolution", default="1080p",
-                             items=[("1080p", "1080p", ""), ("1440p", "1440p", ""), ("4k", "4K", "")])
+                             description="Recording size for new sessions and the maximum export size; "
+                                         "a smaller value makes the exported video smaller",
+                             items=[("720p", "720p", "Smallest videos (good for social media)"),
+                                    ("1080p", "1080p", ""), ("1440p", "1440p", ""), ("4k", "4K", "")])
     quality: EnumProperty(name="Quality", default="good",
-                          items=[("good", "Good", ""), ("high", "High", ""), ("max", "Max", "")])
+                          description="Video quality vs file size, applied at export",
+                          items=[("small", "Small file", "Smallest file, slightly softer image"),
+                                 ("good", "Good", "Balanced (default)"),
+                                 ("high", "High", "Larger file"),
+                                 ("max", "Max", "Largest file")])
     codec: EnumProperty(name="Codec", default="h264", items=[("h264", "H.264", ""), ("hevc", "HEVC", "")])
     playback_fps: IntProperty(name="Playback fps", default=30, min=1, max=120)
     hold_last_frame_s: FloatProperty(name="Hold last frame (s)", default=2.0, min=0.0, max=30.0)
@@ -88,7 +95,7 @@ class TIMELAPSE_AP_prefs(bpy.types.AddonPreferences):
             box.label(text=str(e), icon='INFO')
 
         box = layout.box()
-        box.label(text="Video (applies to new sessions)", icon='FILE_MOVIE')
+        box.label(text="Video", icon='FILE_MOVIE')
         row = box.row()
         row.prop(self, "resolution")
         row.prop(self, "quality")
@@ -321,17 +328,26 @@ def start_export(eng, target):
         raise RuntimeError(f"Not enough free space for the export's temporary images (~{need_tmp // 2**20} MB)")
     if not ids:
         raise RuntimeError("Nothing recorded yet")
-    sess_settings = eng.worker.call(lambda s: s.settings)
-    size = eng.worker.call(lambda s: s.size)
+    p = prefs()
+    stored = eng.worker.call(lambda s: s.size)
+    # D33: quality, codec and resolution apply at export time. The video is never larger than
+    # what was recorded; a smaller resolution downscales while exporting.
+    from .core.imaging import Resizer, output_size
+    from .core.settings import SessionSettings, TIERS
+    sess_settings = SessionSettings(resolution=p.resolution, quality=p.quality, codec=p.codec).validate()
+    size = stored
+    if max(stored) > TIERS[p.resolution]:
+        size = output_size(stored[0], stored[1], TIERS[p.resolution])
     reader = open_reader(eng.session_dir(), index)
 
     def frames():
+        rz = Resizer()
         try:
             for fid in ids:
-                yield reader.decode(fid)
+                img = reader.decode(fid)
+                yield img if (img.shape[1], img.shape[0]) == size else rz.resize(img, size[0], size[1])
         finally:
             reader.close()
-    p = prefs()
     es = ExportSettings(playback_fps=p.playback_fps, hold_last_frame_s=p.hold_last_frame_s,
                         ffmpeg_path=bpy.path.abspath(p.ffmpeg_path) if p.ffmpeg_path else "",
                         use_gpu_encoder=p.use_gpu_encoder)
