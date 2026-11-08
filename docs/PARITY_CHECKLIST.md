@@ -20,3 +20,4 @@ a person (see `docs/MANUAL_TESTS.md`).
 - [x] Phase 3 chaos: low disk stops recording, storage folder vanishing pauses with a message, 3D view closed mid-recording, undo/redo spam, 10,000-event burst, export while recording, non-ASCII paths, background mode (Auto, docs/AUDIT_REPORT.md)
 - [x] No add-on writes on C: (Python audit hook + C: folder diff over recording and both export paths; Process Monitor trace left as a manual check)
 - [x] First Record asks for the storage folder; system drive allowed after a confirmation with stricter free-space limits (D29, Auto: chaos `storage`)
+- [x] Release 1.0.0: clean install from the zip without ffmpeg works end to end; enable/disable x50 clean; uninstall keeps session data (docs/RELEASE_CHECKLIST.md)

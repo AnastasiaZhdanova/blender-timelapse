@@ -69,7 +69,7 @@ def frame_view():
 S = [call(frame_view), wait(1.0), move(0, 0)]
 if CASE == "cycle":
     S += [call(lambda: sample("baseline"))]
-    for i in range(20):
+    for i in range(int(os.environ.get("CYCLES", "20"))):
         S += [call(enable), wait(0.7), call(lambda: eng().start()), wait(0.4)] + grab(20 if i % 2 else -20, 0) + [wait(0.8)]
         S += [call(lambda: res.__setitem__("wref", weakref.ref(eng()))),
               call(lambda: bpy.ops.preferences.addon_disable(module=MOD)), wait(0.3),

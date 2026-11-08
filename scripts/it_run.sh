@@ -11,10 +11,10 @@ PROF=${IT_PROFILE:-profile}
 EXT=/d/TimelapseSpike/$PROF/extensions/user_default/blender_timelapse
 mkdir -p "/d/TimelapseSpike/$PROF/config"
 [ -f "/d/TimelapseSpike/$PROF/config/userpref.blend" ] || cp /d/TimelapseSpike/profile/config/userpref.blend "/d/TimelapseSpike/$PROF/config/" 2>/dev/null || true
-rm -rf "$EXT"
+if [ -z "$IT_NO_COPY" ]; then rm -rf "$EXT"
 mkdir -p "$EXT"
 cp -r "$HERE/timelapse_addon/." "$EXT/"
-find "$EXT" -name __pycache__ -type d -prune -exec rm -rf {} +
+find "$EXT" -name __pycache__ -type d -prune -exec rm -rf {} +; fi
 export BLENDER_USER_RESOURCES="D:\\TimelapseSpike\\$PROF"
 export TEMP='D:\TimelapseSpike\tmp' TMP='D:\TimelapseSpike\tmp'
 export IT_CASE=$CASE HARD_CASE=$CASE

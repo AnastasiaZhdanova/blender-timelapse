@@ -239,3 +239,23 @@ needs admin and stays a manual check for the owner.
 - The add-on itself never picks the system drive. This amends CLAUDE.md requirement 7
   ("nothing on the system drive") for folders the user explicitly chooses.
 - Replaces the open question A14 (memory-only mode is not needed).
+
+# Phase 4 (2026-11-08)
+
+## D30 - ffmpeg is not bundled; the fallback encodes in chunks (Decided by the owner)
+The extension stays small (56 KB) and free of a GPL binary distribution. ffmpeg is used from
+Preferences or PATH; the Preferences show whether it was found and link to ffmpeg.org. Without
+it, Blender's own encoder runs in a background Blender in chunks of 600 frames: each chunk's PNGs
+are encoded into a perceptually lossless part and deleted, and the parts are joined in one final
+encode. Temporary space stays ~1.3 GB at 1080p regardless of length (was ~2 MB per frame).
+Cost: one extra encode (tested: 100 frames in 3 s with 4 parts).
+
+## D31 - Windows-only release; capture behind a backend interface (Decided by the owner)
+`platforms = ["windows-x64"]`. The engine uses only `blender_adapter/capture.py`; other platforms
+get a stub that makes Record refuse with a message. macOS (ScreenCaptureKit, permission) and Linux
+(X11; Wayland via portal) are planned in docs/PLATFORMS.md and need test machines.
+
+## D32 - Release metadata (Decided)
+Version 1.0.0 (manifest = `core.__version__`, unit-tested), session format 1, GPL-3.0-or-later
+LICENSE in the repo and the extension, `website` = GitHub repo, maintainer = the GitHub account,
+no network permission, build excludes caches and tests.
